@@ -22,7 +22,7 @@ function runCmd(
       cwd: opts.cwd || REPO_ROOT,
       env: {
         ...process.env,
-        PYTHONPATH: path.join(REPO_ROOT, "python", "src") + (process.env.PYTHONPATH ? `:${process.env.PYTHONPATH}` : ""),
+        PYTHONPATH: path.join(REPO_ROOT, "src") + (process.env.PYTHONPATH ? `:${process.env.PYTHONPATH}` : ""),
       },
     });
     let stdout = "";
@@ -66,11 +66,11 @@ function okText(title: string, body: string) {
 
 export default function aeaExtension(pi: ExtensionAPI) {
   const AEA_PROMPT =
-    "\n\n# AEA lab skills (ops backend for this Pi agent)\n" +
-    "AEA is **not** a separate thinking agent. You (Pi) do the analysis.\n" +
-    "Use tools: `aea_status`, `aea_tick` (monitor+launch only), `aea_enqueue` (propose next config), `aea_gpu`.\n" +
-    "Overnight timer (`aea start` / `pi_patrol.sh`) wakes **you** on an interval; if a previous session is still running, the next wake is skipped.\n" +
-    "Policy: whitelist config-only overrides; new run = new directory; do not kill mid-train.\n";
+    "\n\n# AEA (periodic agent sessions + skills)\n" +
+    "Prefer NL plan flow: `aea_plan_start` → revise → `aea_plan_approve` → `aea_run_tick` / run daemon.\n" +
+    "Skills are selected from the user text (experiment, upload, …). Stay within the approved plan.\n" +
+    "Legacy campaign tools still work: `aea_status`, `aea_tick`, `aea_enqueue`, `aea_gpu`.\n" +
+    "Policy: whitelist config-only for experiments; record actions; do not kill mid-train.\n";
 
   pi.on("before_agent_start", async (event) => ({
     systemPrompt: event.systemPrompt + AEA_PROMPT,
@@ -176,14 +176,88 @@ export default function aeaExtension(pi: ExtensionAPI) {
     },
   });
 
+  // ---- Session / plan API (NL → approve → run) ----
+  pi.registerTool({
+    name: "aea_plan_start",
+    label: "AEA Plan Start",
+    description: "Draft a session plan from natural language (selects skills).",
+    parameters: Type.Object({
+      text: Type.String(),
+      skill: Type.Optional(Type.String()),
+      project_root: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params) {
+      const args = ["plan", "start", "--text", params.text];
+      if (params.skill) args.push("--skill", params.skill);
+      if (params.project_root) args.push("--project-root", params.project_root);
+      const res = await aea(args, 60_000);
+      return okText("aea_plan_start", (res.stdout + "\n" + res.stderr).trim());
+    },
+  });
+
+  pi.registerTool({
+    name: "aea_plan_revise",
+    label: "AEA Plan Revise",
+    description: "Revise a draft plan with more natural language.",
+    parameters: Type.Object({
+      session: Type.String(),
+      text: Type.String(),
+      skill: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params) {
+      const args = ["plan", "revise", "--session", params.session, "--text", params.text];
+      if (params.skill) args.push("--skill", params.skill);
+      const res = await aea(args, 60_000);
+      return okText("aea_plan_revise", (res.stdout + "\n" + res.stderr).trim());
+    },
+  });
+
+  pi.registerTool({
+    name: "aea_plan_approve",
+    label: "AEA Plan Approve",
+    description: "Approve a session plan so it can run.",
+    parameters: Type.Object({ session: Type.String() }),
+    async execute(_id, params) {
+      const res = await aea(["plan", "approve", "--session", params.session], 30_000);
+      return okText("aea_plan_approve", (res.stdout + "\n" + res.stderr).trim());
+    },
+  });
+
+  pi.registerTool({
+    name: "aea_run_tick",
+    label: "AEA Session Tick",
+    description: "One scheduled wakeup for an approved session (skill on_tick).",
+    parameters: Type.Object({
+      session: Type.String(),
+      pi: Type.Optional(Type.Boolean()),
+    }),
+    async execute(_id, params) {
+      const args = ["run", "tick", "--session", params.session];
+      if (params.pi) args.push("--pi");
+      const res = await aea(args, 300_000);
+      return okText("aea_run_tick", (res.stdout + "\n" + res.stderr).trim());
+    },
+  });
+
+  pi.registerTool({
+    name: "aea_report",
+    label: "AEA Report",
+    description: "Generate report.md/txt (+ optional canvas) for a session.",
+    parameters: Type.Object({ session: Type.String() }),
+    async execute(_id, params) {
+      const res = await aea(["report", "--session", params.session], 60_000);
+      return okText("aea_report", (res.stdout + "\n" + res.stderr).trim());
+    },
+  });
+
   pi.registerCommand("aea", {
-    description: "AEA skills: /aea tick|status|gpu|enqueue",
+    description: "AEA skills: /aea tick|status|gpu|enqueue  or plan/run via tools",
     handler: async (args, ctx) => {
       const parts = (args || "").trim().split(/\s+/).filter(Boolean);
       const sub = parts[0] || "help";
       if (sub === "help" || sub === "") {
         await ctx.ui.notify(
-          "Usage:\n  /aea tick <campaign.yaml>\n  /aea status <campaign.yaml>\n  /aea gpu\n  (enqueue via tool aea_enqueue)",
+          "Usage:\n  /aea tick <campaign.yaml>\n  /aea status <campaign.yaml>\n  /aea gpu\n  Tools: aea_plan_start|revise|approve, aea_run_tick, aea_report",
           "info",
         );
         return;

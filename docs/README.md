@@ -1,27 +1,21 @@
 # 文档索引
 
-本仓库说明**全部在 `docs/`**。根目录 `README.md` / `AGENTS.md` 仅作入口指针，避免重复。
+本仓库说明在 `docs/`。根目录 `README.md` 为入口。
 
 | 文档 | 内容 |
 |------|------|
-| [GUIDE.md](GUIDE.md) | **主文档**：唯一启动方式、架构、产出、FAQ |
-| [CIFAR100_RESNET.md](CIFAR100_RESNET.md) | **CV 长训**：CIFAR-100 WRN + 值班监督 |
-| [ETTH1_FORECAST.md](ETTH1_FORECAST.md) | **时序长训**：ETTh1 PatchTST 风格预报（`val_mse`↓） |
-| [PENDULUM_WORLD_MODEL.md](PENDULUM_WORLD_MODEL.md) | **世界模型长训**：Pendulum PETS/MBPO 风格（`eval_return`↑） |
-| [CONTRACT.md](CONTRACT.md) | 实验项目格式契约（`aea.project.yaml`） |
+| [DEPLOY.md](DEPLOY.md) | **主入口**：安装、NL plan/run、MCP、目录布局 |
+| [GUIDE.md](GUIDE.md) | 原实验值班说明（legacy `run.sh`） |
+| [CONTRACT.md](CONTRACT.md) | Experiment-skill 项目契约 |
+| [CIFAR100_RESNET.md](CIFAR100_RESNET.md) | CIFAR-100 长训示例 |
+| [ETTH1_FORECAST.md](ETTH1_FORECAST.md) | ETTh1 时序示例 |
+| [PENDULUM_WORLD_MODEL.md](PENDULUM_WORLD_MODEL.md) | Pendulum 世界模型示例 |
 | [AGENTS.md](AGENTS.md) | 给 Pi/Cursor 的短说明 |
-| [MNIST_CNN.md](MNIST_CNN.md) | 短训冒烟（MNIST，可选） |
-| [LONG_TASK_SIM.md](LONG_TASK_SIM.md) | 长任务监督模拟（压缩脚本） |
 
-依赖：
-
-- Node / Pi：`pi/package.json`
-- Python / AEA：`python/pyproject.toml`
-
-**启动只有一句：**
+**推荐：**
 
 ```bash
-./scripts/run.sh campaigns/cifar100_resnet.yaml        # 或 etth1_forecast / pendulum_world_model
+./scripts/aea.sh plan start --text "…"
+./scripts/aea.sh plan approve --session <id>
+./scripts/aea.sh run start --session <id> --foreground --no-pi
 ```
-
-详见 [GUIDE.md](GUIDE.md)。

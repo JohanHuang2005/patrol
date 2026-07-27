@@ -56,8 +56,8 @@ cat > "$WRAP" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$ROOT"
-export PYTHONPATH="$ROOT/python/src"
-export GTT_WORKSPACE="\${GTT_WORKSPACE:-/home/huangyouhan/projects/GTTworkspace}"
+export PYTHONPATH="$ROOT/src"
+export GTT_WORKSPACE="\${GTT_WORKSPACE:-\$HOME/projects/GTTworkspace}"
 export SCREENDIR="$SCREENDIR"
 export UV_CACHE_DIR="\${UV_CACHE_DIR:-$HOME/.cache/uv}"
 echo "[\$(date -Is)] patrol start campaign=$NAME interval=${INTERVAL}s" | tee -a "$LOG"

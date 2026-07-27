@@ -119,9 +119,8 @@ def write_patrol_briefing(
         "",
         "- Config-only (whitelist). Do not edit training source unless the user asked.",
         "- New attempt = new run. Do not kill mid-train.",
-        "- LLM: **local-8012 only** (gpt-5.4-mini / localllm-big / qwen-a800-big / "
-        "gpt-5.4-qwen-a800). Do not select Copilot models.",
-        "- Local LLM concurrency ≤ 4; training parallelism = fill idle GPUs in `gpus` allowlist.",
+        "- Use the configured local/provider model from the environment; do not pick unrelated cloud models.",
+        "- Training parallelism = fill idle GPUs in `gpus` allowlist.",
         "",
     ]
     if state is not None:
@@ -191,6 +190,12 @@ def run_pi_patrol_once(
     sessions_dir = report_dir / "think" / "pi_sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
     before_sessions = {p.name for p in sessions_dir.glob("*.jsonl")}
+    model = os.environ.get("AEA_LLM_MODEL") or os.environ.get("PI_MODEL") or getattr(spec.llm, "model", "") or ""
+    provider = (
+        os.environ.get("AEA_LLM_PROVIDER")
+        or os.environ.get("PI_PROVIDER")
+        or ""
+    )
     cmd = [
         "bash",
         str(pi_sh),
@@ -203,12 +208,12 @@ def run_pi_patrol_once(
         str(sessions_dir),
         "--name",
         f"aea-patrol-{spec.name}",
-        "--model",
-        "gpt-5.4-mini",
-        "--provider",
-        "local-8012",
-        prompt,
     ]
+    if model:
+        cmd += ["--model", model]
+    if provider:
+        cmd += ["--provider", provider]
+    cmd.append(prompt)
     try:
         proc = subprocess.run(
             cmd,
@@ -223,11 +228,11 @@ def run_pi_patrol_once(
         append_llm_chat_log(
             chat_log,
             role="assistant",
-            content=raw[-30000:] if raw else "(empty pi output)",
+            content=raw if raw else "(empty pi output)",
             meta={"event": "patrol_end", "exit": proc.returncode},
         )
         (report_dir / "think" / f"patrol_result_{int(time.time())}.txt").write_text(
-            raw[-50000:], encoding="utf-8"
+            raw, encoding="utf-8"
         )
         # Prefer session created during this patrol
         new_sessions = [

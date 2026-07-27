@@ -1,29 +1,53 @@
 # auto-experiment-agentic
 
-定时唤醒 **Pi** 监督实验；**AEA** 是 Pi 的 lab skill（ops：tick / enqueue / GPU）。
+周期性 Agent 平台：**自然语言 → 计划确认 → 动态唤醒 → Skill 执行 → 完整记录 → 报告**。
 
-**启动只有一句：**
+实验监督是 **Experiment-skill**；周期上传等是独立 skill。MCP 与 Pi 共用同一核心。
 
-```bash
-./scripts/run.sh campaigns/<name>.yaml
-```
-
-长训任务任选：
+## Install
 
 ```bash
-./scripts/run.sh campaigns/cifar100_resnet.yaml        # CV：CIFAR-100 WRN
-./scripts/run.sh campaigns/etth1_forecast.yaml         # 时序：ETTh1
-./scripts/run.sh campaigns/pendulum_world_model.yaml   # 世界模型：Pendulum
+python3 -m pip install -e .
+# optional
+python3 -m pip install -e ".[mcp,dev]"
 ```
 
-全部说明在 **[docs/](docs/README.md)**，主文档 **[docs/GUIDE.md](docs/GUIDE.md)**。
+## Quick start
 
-| 文档 | 内容 |
+```bash
+./scripts/aea.sh plan start --text "监督 examples/toy_project，提高 score，每 10 分钟看一次"
+./scripts/aea.sh plan revise --session <id> --text "…"   # optional
+./scripts/aea.sh plan approve --session <id>
+./scripts/aea.sh run tick --session <id>
+./scripts/aea.sh report --session <id>
+```
+
+See **[docs/DEPLOY.md](docs/DEPLOY.md)** and **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+## Repository layout
+
+| Path | Role |
 |------|------|
-| [docs/GUIDE.md](docs/GUIDE.md) | 唯一入口、架构、产出、FAQ |
-| [docs/CIFAR100_RESNET.md](docs/CIFAR100_RESNET.md) | CV 长训 |
-| [docs/ETTH1_FORECAST.md](docs/ETTH1_FORECAST.md) | 时序长训 |
-| [docs/PENDULUM_WORLD_MODEL.md](docs/PENDULUM_WORLD_MODEL.md) | 世界模型长训 |
-| [docs/CONTRACT.md](docs/CONTRACT.md) | 实验项目契约 |
+| `src/aea/` | Python package (CLI, runtime, skills) |
+| `tests/` | pytest smoke tests |
+| `docs/` | Documentation |
+| `examples/` | Sample experiment projects |
+| `campaigns/` | Legacy campaign YAML (still supported) |
+| `scripts/` | Thin wrappers (`aea.sh`, `run.sh`, `pi.sh`) |
+| `.pi/`, `pi/` | Optional Pi agent surface |
+| `records/` | Runtime sessions (gitignored) |
+| `archive/` | Deprecated campaigns/assets |
+| `python/src` | Symlink → `src` (compat for old `PYTHONPATH`) |
 
-依赖：`pi/`（Node/Pi）、`python/`（AEA）。首次装 Pi：`cd pi && npm install --ignore-scripts`。
+## Skills
+
+```bash
+./scripts/aea.sh skills
+```
+
+- `experiment` — monitor training, fill idle GPUs, whitelist explore
+- `upload` — periodic upload + verify (local mock supported)
+
+## Legacy
+
+`./scripts/run.sh campaigns/<name>.yaml` still works. Prefer `plan` / `run`.

@@ -7,7 +7,10 @@ from typing import Any
 import yaml
 
 
-DEFAULT_GTT_WORKSPACE = Path("/home/huangyouhan/projects/GTTworkspace")
+DEFAULT_GTT_WORKSPACE = Path(
+    __import__("os").environ.get("GTT_WORKSPACE")
+    or str(Path.home() / "projects" / "GTTworkspace")
+)
 
 
 @dataclass
@@ -19,7 +22,7 @@ class Budgets:
 
 @dataclass
 class Objective:
-    primary_metric: str = "eval_return"
+    primary_metric: str = ""
     higher_is_better: bool = True
 
 
@@ -73,10 +76,24 @@ class AttachSpec:
 
 @dataclass
 class LLMConfig:
-    base_url: str = "http://127.0.0.1:8012/v1"
-    api_key: str = "sk-a800-unified-local"
-    model: str = "gpt-5.4-mini"
+    base_url: str = ""
+    api_key: str = ""
+    model: str = ""
     timeout_sec: int = 120
+
+    def __post_init__(self) -> None:
+        import os
+
+        if not self.base_url:
+            self.base_url = os.environ.get("AEA_LLM_BASE_URL") or os.environ.get(
+                "OPENAI_BASE_URL", ""
+            )
+        if not self.api_key:
+            self.api_key = os.environ.get("AEA_LLM_API_KEY") or os.environ.get(
+                "OPENAI_API_KEY", ""
+            )
+        if not self.model:
+            self.model = os.environ.get("AEA_LLM_MODEL") or os.environ.get("PI_MODEL", "")
 
 
 @dataclass
@@ -93,7 +110,7 @@ class CampaignSpec:
     adapter: str = "generic"
     mode: str = "explore"
     tick_sec: int = 3600  # legacy alias; prefer patrol.interval_sec
-    gpus: list[int] = field(default_factory=lambda: [0, 1, 2])
+    gpus: list[int] = field(default_factory=list)
     project_root: str | None = None
     gtt_workspace: str = str(DEFAULT_GTT_WORKSPACE)
     budgets: Budgets = field(default_factory=Budgets)
@@ -194,7 +211,7 @@ def load_campaign(path: Path | str) -> CampaignSpec:
         adapter=adapter,
         mode=str(raw.get("mode", "explore")),
         tick_sec=int(raw.get("tick_sec", 3600)),
-        gpus=[int(x) for x in (raw.get("gpus") or [0, 1, 2])],
+        gpus=[int(x) for x in (raw.get("gpus") or [])],
         project_root=str(raw["project_root"]) if raw.get("project_root") else None,
         gtt_workspace=str(raw.get("gtt_workspace", DEFAULT_GTT_WORKSPACE)),
         budgets=budgets,
@@ -215,10 +232,9 @@ def dump_campaign_template(path: Path) -> None:
     path.write_text(
         """name: example_campaign
 adapter: generic
-project_root: /path/to/your-experiment-project   # must contain aea.project.yaml
+project_root: examples/toy_project   # must contain aea.project.yaml
 mode: explore
-tick_sec: 3600
-gpus: [0, 1, 2]
+gpus: []   # empty = do not assume machine layout; set explicitly
 budgets:
   max_runs: 8
   max_llm_calls: 20
@@ -238,13 +254,13 @@ explore:
   triggers: [run_finished, stalled, plateau, failed]
   max_new_variants_per_tick: 1
 llm:
-  base_url: http://127.0.0.1:8012/v1
-  api_key: sk-a800-unified-local
-  model: gpt-5.4-mini
+  # Prefer env: AEA_LLM_BASE_URL / AEA_LLM_API_KEY / AEA_LLM_MODEL
+  base_url: ""
+  api_key: ""
+  model: ""
 patrol:
-  interval_sec: 3600   # timer wakes Pi agent
-  timeout_sec: 900     # skip next slot if previous Pi still running
-# reports default under records/<name>
+  interval_sec: 3600
+  timeout_sec: 900
 """,
         encoding="utf-8",
     )

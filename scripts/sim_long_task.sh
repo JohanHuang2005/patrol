@@ -4,8 +4,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-export PYTHONPATH="$ROOT/python/src"
-export GTT_WORKSPACE="${GTT_WORKSPACE:-/home/huangyouhan/projects/GTTworkspace}"
+export PYTHONPATH="$ROOT/src"
+export GTT_WORKSPACE="${GTT_WORKSPACE:-$HOME/projects/GTTworkspace}"
 
 CAMP="$ROOT/campaigns/examples/long_task_sim.yaml"
 REC="$ROOT/records/long_task_sim"

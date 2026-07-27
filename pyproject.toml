@@ -1,0 +1,37 @@
+[project]
+name = "aea"
+description = "Periodic agent sessions with pluggable skills (experiment, upload, …)"
+version = "0.2.0"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "AEA contributors" }]
+keywords = ["agent", "experiments", "automation", "mcp", "skills"]
+dependencies = [
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+aea = "aea.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/local/auto-experiment-agentic"
+Documentation = "docs/DEPLOY.md"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-dir]
+"" = "src"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

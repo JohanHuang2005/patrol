@@ -1,0 +1,218 @@
+"""Session runtime — wake by schedule, run skill on_tick, build briefing, optional Pi."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import time
+from pathlib import Path
+from typing import Any
+
+from aea.schedule import apply_triggers, ensure_schedule, sleep_remaining
+from aea.session import SessionStore
+from aea.skills import get_skill
+from aea.transcript import append_event, archive_text
+from aea.changes import record_change
+
+
+def build_briefing(store: SessionStore) -> str:
+    plan = store.load_plan()
+    meta = store.load_meta()
+    sch = store.load_schedule()
+    lines = [
+        f"# Patrol briefing — session `{store.session_id}`",
+        "",
+        f"- status: `{meta.status if meta else '?'}`",
+        f"- next_wake_at: `{sch.next_wake_at}`",
+        f"- current_interval_sec: `{sch.current_interval_sec or sch.initial_interval_sec}`",
+        "",
+        "## Goal",
+        (plan.goal if plan else ""),
+        "",
+        "## Success criteria",
+        (plan.success_criteria if plan else ""),
+        "",
+        "## Mounted skills",
+    ]
+    if plan:
+        for ref in plan.skills:
+            skill = get_skill(ref.name)
+            lines.append(skill.briefing(store, ref))
+            lines.append("")
+    tools = []
+    if plan:
+        for ref in plan.skills:
+            for t in get_skill(ref.name).tools():
+                tools.append(f"- `{t.name}`: {t.description}")
+    if tools:
+        lines += ["## Available tools", *tools, ""]
+    lines += [
+        "## Rules",
+        "- Stay within the approved plan and skill configs.",
+        "- Record meaningful actions; prefer config/scripted ops over ad-hoc destructive changes.",
+        "- If schedule should change, explain why (runtime will also auto-adjust from triggers).",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[str, Any]:
+    plan = store.load_plan()
+    meta = store.load_meta()
+    if plan is None or meta is None:
+        raise RuntimeError("session missing plan/meta")
+    if meta.status not in ("approved", "running"):
+        raise RuntimeError(f"session status={meta.status}; approve/start first")
+
+    meta.status = "running"
+    meta.wakeups += 1
+    store.save_meta(meta)
+    ensure_schedule(store)
+
+    all_actions: list[dict[str, Any]] = []
+    all_triggers = []
+    for ref in plan.skills:
+        skill = get_skill(ref.name)
+        latest = store.load_plan()
+        live_ref = next((s for s in (latest.skills if latest else []) if s.name == ref.name), ref)
+        actions = skill.on_tick(store, live_ref)
+        all_actions.extend(actions)
+        # reload again — on_tick may persist config updates (e.g. upload last_status)
+        latest2 = store.load_plan()
+        live_ref2 = next((s for s in (latest2.skills if latest2 else []) if s.name == ref.name), live_ref)
+        all_triggers.extend(skill.triggers(store, live_ref2))
+
+    briefing = build_briefing(store)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    brief_path = store.dir / "think" / f"patrol_briefing_{ts}.md"
+    brief_path.parent.mkdir(parents=True, exist_ok=True)
+    brief_path.write_text(briefing, encoding="utf-8")
+    append_event(store, role="system", content=briefing, event_type="briefing")
+    record_change(
+        store,
+        kind="tick",
+        summary=f"wakeup#{meta.wakeups} actions={len(all_actions)} triggers={[t.name for t in all_triggers]}",
+        payload={"actions": all_actions, "triggers": [t.__dict__ for t in all_triggers]},
+    )
+
+    pi_result = None
+    if invoke_pi:
+        pi_result = _maybe_run_pi(store, briefing)
+
+    sch = apply_triggers(store, all_triggers)
+    # wall budget
+    if meta.approved_at and (time.time() - meta.approved_at) / 3600.0 >= plan.budgets.max_wall_hours:
+        meta.status = "stopped"
+        meta.stopped_reason = "max_wall_hours"
+        store.save_meta(meta)
+    if meta.wakeups >= plan.budgets.max_wakeups:
+        meta.status = "stopped"
+        meta.stopped_reason = "max_wakeups"
+        store.save_meta(meta)
+
+    return {
+        "session_id": store.session_id,
+        "wakeups": meta.wakeups,
+        "actions": all_actions,
+        "triggers": [t.__dict__ for t in all_triggers],
+        "next_wake_at": sch.next_wake_at,
+        "interval_sec": sch.current_interval_sec,
+        "briefing_path": str(brief_path),
+        "pi": pi_result,
+        "status": meta.status,
+    }
+
+
+def run_session_daemon(store: SessionStore, *, invoke_pi: bool = True) -> None:
+    state_dir = store.dir
+    pid_path = state_dir / "daemon.pid"
+    stop_path = state_dir / "STOP"
+    pid_path.write_text(str(os.getpid()), encoding="utf-8")
+    if stop_path.exists():
+        stop_path.unlink()
+
+    def _handle_stop(signum, frame):  # noqa: ANN001, ARG001
+        stop_path.write_text("1", encoding="utf-8")
+
+    signal.signal(signal.SIGTERM, _handle_stop)
+    signal.signal(signal.SIGINT, _handle_stop)
+
+    try:
+        while True:
+            if stop_path.exists():
+                break
+            meta = store.load_meta()
+            if meta and meta.status == "stopped":
+                break
+            result = run_session_tick(store, invoke_pi=invoke_pi)
+            print(json.dumps({"tick": result}, ensure_ascii=False), flush=True)
+            if result.get("status") == "stopped":
+                break
+            remaining = sleep_remaining(store)
+            while remaining > 0:
+                if stop_path.exists():
+                    return
+                step = min(5.0, remaining)
+                time.sleep(step)
+                remaining = sleep_remaining(store)
+    finally:
+        if pid_path.exists():
+            pid_path.unlink()
+
+
+def stop_session_daemon(store: SessionStore) -> str:
+    stop_path = store.dir / "STOP"
+    pid_path = store.dir / "daemon.pid"
+    stop_path.write_text("1", encoding="utf-8")
+    if not pid_path.exists():
+        return "no daemon.pid; STOP flag written"
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+        os.kill(pid, signal.SIGTERM)
+        return f"sent SIGTERM to {pid}"
+    except Exception as exc:  # noqa: BLE001
+        return f"STOP written; kill failed: {exc}"
+
+
+def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
+    """Optional Pi wake using env-configured model/provider (no A800 hardcode)."""
+    pi_sh = store.root / "scripts" / "pi.sh"
+    if not pi_sh.exists():
+        return {"status": "skipped", "reason": "no scripts/pi.sh"}
+    provider = os.environ.get("AEA_LLM_PROVIDER") or os.environ.get("PI_PROVIDER") or ""
+    model = os.environ.get("AEA_LLM_MODEL") or os.environ.get("PI_MODEL") or ""
+    timeout = int(os.environ.get("AEA_PI_TIMEOUT_SEC", "600"))
+    cmd = ["bash", str(pi_sh), "--print", "--mode", "text", "--thinking", "medium"]
+    if provider:
+        cmd += ["--provider", provider]
+    if model:
+        cmd += ["--model", model]
+    prompt = (
+        "You are on AEA patrol for an approved session. Follow the briefing. "
+        "Use available AEA tools. Stay within plan skill configs.\n\n" + briefing
+    )
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=prompt,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+            cwd=str(store.root),
+            env={
+                **os.environ,
+                "no_proxy": os.environ.get("no_proxy", "127.0.0.1,localhost"),
+            },
+        )
+        out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
+        archive_text(store, f"patrol_result_{int(time.time())}.txt", out)
+        append_event(store, role="assistant", content=out, event_type="pi_patrol")
+        return {"status": "ran", "exit_code": proc.returncode, "chars": len(out)}
+    except subprocess.TimeoutExpired:
+        append_event(store, role="system", content="pi patrol timeout", event_type="pi_timeout")
+        return {"status": "timeout"}
+    except Exception as exc:  # noqa: BLE001
+        append_event(store, role="system", content=str(exc), event_type="pi_error")
+        return {"status": "failed", "error": str(exc)}
