@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+from aea.adapters.base import ExperimentAdapter
+from aea.adapters.generic import GenericAdapter
+from aea.adapters.gtt import GttAdapter
+from aea.campaign import CampaignSpec, LaunchBlock
+from aea.decisions import budget_allows_launch, enqueue_from_pi, maybe_stop
+from aea.gpu import pick_idle_gpu
+from aea.monitor import refresh_all
+from aea.queue import attach_existing, enqueue_launch, mark_launched, pop_next_queued
+from aea.reports import write_tick_artifacts
+from aea.state import CampaignState, RunRecord, StateStore
+
+
+class Engine:
+    """Ops backend for Pi skills: monitor + launch. No built-in LLM explore."""
+
+    def __init__(self, spec: CampaignSpec, project_root: Path) -> None:
+        self.spec = spec
+        self.project_root = project_root
+        self.state_dir = spec.resolved_state_dir(project_root)
+        self.report_dir = spec.resolved_report_dir(project_root)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.report_dir.mkdir(parents=True, exist_ok=True)
+        self.store = StateStore(self.state_dir / "state.json")
+        self.decisions_path = self.report_dir / "decisions.jsonl"
+        self.chat_log = self.report_dir / "llm_chat.log"
+        self.adapter = self._make_adapter(spec)
+
+    def _make_adapter(self, spec: CampaignSpec) -> ExperimentAdapter:
+        if spec.adapter == "generic":
+            return GenericAdapter(spec)
+        if spec.adapter == "gtt":
+            return GttAdapter(spec)
+        raise ValueError(f"unknown adapter: {spec.adapter} (use generic|gtt)")
+
+    def _resolve_run_dir(self, rec: RunRecord) -> str | None:
+        resolve = getattr(self.adapter, "resolve_missing_run_dir", None)
+        if not callable(resolve):
+            return None
+        return resolve(tmux_session=rec.tmux_session)
+
+    def load_or_init(self) -> CampaignState:
+        state = self.store.load()
+        if state is None:
+            state = CampaignState(name=self.spec.name, started_at=time.time())
+            for block in self.spec.seed_queue:
+                enqueue_launch(state, block)
+            for att in self.spec.attach:
+                attach_existing(
+                    state,
+                    run_dir=Path(att.run_dir),
+                    label=att.label,
+                    gpu=att.gpu,
+                )
+            self.store.save(state)
+        return state
+
+    def tick(self, *, dry_launch: bool = False, sync: bool = False) -> Path:
+        """Refresh metrics, launch queued runs, write reports. Thinking is Pi's job."""
+        state = self.load_or_init()
+        actions: list[dict[str, Any]] = []
+        notes: list[str] = []
+
+        triggers = refresh_all(state, self.spec, resolve_run_dir=self._resolve_run_dir)
+        for rid, trig in triggers:
+            actions.append({"type": "trigger", "run_id": rid, "trigger": trig})
+            rec = state.runs.get(rid)
+            if rec and rec.status in ("done", "failed", "stalled"):
+                if not (rec.next_action or "").startswith("enqueued:"):
+                    rec.next_action = "await_pi"
+
+        reserved = {r.gpu for r in state.runs.values() if r.status in ("running", "quiet") and r.gpu is not None}
+        while True:
+            ok, reason = budget_allows_launch(state, self.spec)
+            if not ok:
+                maybe_stop(state, self.spec)
+                notes.append(f"launch blocked: {reason}")
+                break
+            gpu = pick_idle_gpu(self.spec.gpus, reserved=reserved)
+            if gpu is None:
+                notes.append("no idle GPU in allowlist")
+                break
+            rec = pop_next_queued(state)
+            if rec is None:
+                break
+            block = LaunchBlock.from_dict(rec.launch or {})
+            result = self.adapter.launch(block, gpu=gpu, dry_run=dry_launch)
+            actions.append(
+                {
+                    "type": "launch",
+                    "run_id": rec.run_id,
+                    "gpu": gpu,
+                    "ok": result.ok,
+                    "dry_run": result.dry_run,
+                    "run_dir": result.run_dir,
+                    "message": result.message[-300:],
+                    "tmux": result.tmux_session,
+                }
+            )
+            if result.ok:
+                if not result.run_dir and not result.dry_run:
+                    notes.append(f"launch ok but run_dir missing: {rec.run_id}")
+                mark_launched(
+                    state,
+                    rec,
+                    gpu=gpu,
+                    tmux=result.tmux_session or "",
+                    run_dir=result.run_dir,
+                )
+                reserved.add(gpu)
+            else:
+                rec.status = "failed"
+                rec.terminal_reason = f"launch_failed: {result.message[-200:]}"
+                rec.next_action = "manual"
+                break
+
+        if sync:
+            msg = self.adapter.sync_registry()
+            notes.append(f"sync: {msg[:200]}")
+            actions.append({"type": "sync", "ok": True})
+
+        maybe_stop(state, self.spec)
+        self.store.save(state)
+        return write_tick_artifacts(
+            spec=self.spec,
+            state=state,
+            report_dir=self.report_dir,
+            tick_actions=actions,
+            notes=notes,
+        )
+
+    def enqueue(
+        self,
+        *,
+        from_run_id: str,
+        overrides: list[str],
+        hypothesis: str = "",
+    ) -> RunRecord | None:
+        state = self.load_or_init()
+        child = enqueue_from_pi(
+            state=state,
+            spec=self.spec,
+            from_run_id=from_run_id,
+            overrides=overrides,
+            hypothesis=hypothesis,
+            decisions_path=self.decisions_path,
+        )
+        self.store.save(state)
+        return child

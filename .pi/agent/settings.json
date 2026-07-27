@@ -1,0 +1,30 @@
+{
+  "defaultProvider": "local-8012",
+  "defaultModel": "gpt-5.4-mini",
+  "defaultThinkingLevel": "off",
+  "enableInstallTelemetry": false,
+  "quietStartup": false,
+  "defaultProjectTrust": "always",
+  "sessionDir": "sessions",
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 16384,
+    "keepRecentTokens": 20000
+  },
+  "retry": {
+    "enabled": true,
+    "maxRetries": 3,
+    "baseDelayMs": 2000
+  },
+  "enabledModels": [
+    "gpt-5.4-mini",
+    "gpt-5.4-qwen-a800",
+    "qwen-a800-big",
+    "localllm-big"
+  ],
+  "packages": [
+    "npm:pi-autoresearch"
+  ],
+  "lastChangelogVersion": "0.81.1",
+  "theme": "dark"
+}

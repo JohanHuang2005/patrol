@@ -1,0 +1,28 @@
+{
+  "name": "auto-experiment-agentic-pi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Pi coding-agent install for auto-experiment-agentic",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "pi": "bash ../scripts/pi.sh",
+    "pi:print": "bash ../scripts/pi.sh -p",
+    "models": "bash ../scripts/pi.sh --list-models",
+    "install:extensions": "bash ../scripts/pi.sh install npm:pi-autoresearch"
+  },
+  "keywords": [
+    "pi",
+    "coding-agent",
+    "auto-experiment"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "^0.81.1"
+  },
+  "devDependencies": {
+    "pi-autoresearch": "^1.6.2"
+  }
+}

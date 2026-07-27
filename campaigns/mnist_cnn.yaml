@@ -1,0 +1,62 @@
+name: mnist_cnn
+adapter: generic
+project_root: examples/mnist_cnn
+mode: explore
+tick_sec: 15
+gpus: [0, 1]
+budgets:
+  max_runs: 12
+  max_llm_calls: 16
+  max_wall_hours: 12
+objective:
+  primary_metric: val_acc
+  higher_is_better: true
+seed_queue:
+  - slug: baseline
+    variant: v0
+    seed: 0
+    method: cnn
+    overrides:
+      - lr=0.001
+      - batch_size=128
+      - hidden=128
+      - epochs=20
+      - dropout=0.25
+      - weight_decay=0.0001
+      - channels=32
+      - kernel_size=3
+      - optimizer=adam
+      - momentum=0.9
+      - label_smoothing=0.0
+      - aug=1
+      - scheduler=cosine
+      - grad_clip=0.0
+explore:
+  whitelist:
+    - lr
+    - batch_size
+    - hidden
+    - epochs
+    - dropout
+    - weight_decay
+    - channels
+    - kernel_size
+    - optimizer
+    - momentum
+    - label_smoothing
+    - aug
+    - scheduler
+    - step_size
+    - gamma
+    - grad_clip
+  triggers: [run_finished, stalled, plateau, failed]
+  max_new_variants_per_tick: 1
+  quiet_sec: 90
+  stall_sec: 600
+llm:
+  base_url: http://127.0.0.1:8012/v1
+  api_key: sk-a800-unified-local
+  model: gpt-5.4-mini
+patrol:
+  interval_sec: 120
+  timeout_sec: 600

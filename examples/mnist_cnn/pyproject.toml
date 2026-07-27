@@ -1,0 +1,13 @@
+[project]
+name = "aea-mnist-cnn"
+version = "0.1.0"
+description = "Classic MNIST CNN experiment for testing auto-experiment-agentic"
+requires-python = ">=3.10"
+dependencies = [
+  # Pin to match local driver (535 / CUDA 12.2). Newer cu130 wheels won't init GPU here.
+  "torch==2.10.0",
+  "torchvision==0.25.0",
+]
+
+[tool.uv]
+package = false

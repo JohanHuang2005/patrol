@@ -1,0 +1,12 @@
+{
+  "defaultProvider": "local-8012",
+  "defaultModel": "gpt-5.4-mini",
+  "sessionDir": "sessions",
+  "extensions": [
+    "./extensions/aea"
+  ],
+  "skills": [
+    "./skills/aea-ops",
+    "./skills/aea-contract"
+  ]
+}

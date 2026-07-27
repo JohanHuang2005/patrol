@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Launch project-local Pi (fused with pi-autoresearch + AEA lab backend).
+# This is the primary entrypoint for the lab. AEA Python remains the backend
+# behind aea_* tools and ./scripts/aea.sh.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-$ROOT/.pi/agent}"
+export PI_TELEMETRY="${PI_TELEMETRY:-0}"
+export PI_SKIP_VERSION_CHECK="${PI_SKIP_VERSION_CHECK:-1}"
+# Local 8012 LLM should not go through HTTP proxy
+export no_proxy="${no_proxy:-127.0.0.1,localhost}"
+export NO_PROXY="$no_proxy"
+
+PI_BIN="$ROOT/pi/node_modules/.bin/pi"
+if [[ ! -x "$PI_BIN" ]]; then
+  echo "pi not found. Run: cd $ROOT/pi && npm install --ignore-scripts" >&2
+  exit 1
+fi
+
+# Subcommands must come first; --approve belongs after them.
+case "${1:-}" in
+  install|remove|uninstall|update|list|config)
+    exec "$PI_BIN" "$@" --approve
+    ;;
+  *)
+    exec "$PI_BIN" --approve "$@"
+    ;;
+esac

@@ -1,0 +1,60 @@
+# Full GTT offline-RL (20k) overnight patrol — tick every 1h, ~16–18h wall.
+name: reacher_offline_long
+adapter: gtt
+mode: explore
+tick_sec: 3600
+gpus: [0, 1]
+gtt_workspace: /home/huangyouhan/projects/GTTworkspace
+budgets:
+  max_runs: 6
+  max_llm_calls: 6
+  max_wall_hours: 18
+objective:
+  primary_metric: eval_return
+  higher_is_better: true
+attach: []
+seed_queue:
+  - repo: gtt-offline-rl
+    task: reacher
+    dataset: reacher_reward_alpha_0_2_low_quality_5expert_1000
+    family: offline_rl
+    slug: aea_long
+    method: gtt
+    variant: repro20k
+    seed: 0
+    config_name: train_reacher_gtt_prob_coef005_repro_20k
+    primary_metric: eval_return
+    tags: [aea-long, formal20k]
+    overrides:
+      # Same formal recipe as formal_gtt_mopo_reacher_20k_20260722_145259
+      - data.path=/home/huangyouhan/projects/GTTworkspace/runtime/datasets/reacher_reward_alpha_0_2_low_quality_5expert_1000/train
+      - dynamics.gtt.checkpoint_path=/home/huangyouhan/projects/GTTworkspace/runtime/checkpoints/GTT-2.3c.pt
+      - dynamics.gtt.context.num_static_episodes=100
+      - dynamics.gtt.context.max_total_len=6000
+      - dynamics.gtt.context.stratified_context=true
+      - algo.train_steps=20000
+      - logging.log_interval=500
+      - logging.eval_interval=2000
+      - logging.checkpoint_interval=2000
+      - logging.eval_episodes=10
+      - logging.eval_seed=42
+      - device=cuda
+explore:
+  whitelist:
+    - algo.actor_lr
+    - algo.critic_lr
+    - algo.real_ratio
+    - algo.rollout_length
+    - algo.alpha_lr
+  triggers: [run_finished, stalled, plateau, failed]
+  max_new_variants_per_tick: 1
+  quiet_sec: 3600
+  stall_sec: 10800
+llm:
+  base_url: http://127.0.0.1:8012/v1
+  api_key: sk-a800-unified-local
+  model: gpt-5.4-mini
+patrol:
+  interval_sec: 3600
+  timeout_sec: 900
+# reports default to records/<name> (co-located with state.json)

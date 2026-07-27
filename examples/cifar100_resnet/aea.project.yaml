@@ -1,0 +1,47 @@
+aea_version: 1
+name: cifar100-resnet
+runs_root: runs
+primary_metric: val_acc
+higher_is_better: true
+whitelist:
+  - lr
+  - batch_size
+  - epochs
+  - weight_decay
+  - momentum
+  - dropout
+  - width
+  - depth
+  - model
+  - optimizer  # sgd | adam | adamw
+  - scheduler
+  - label_smoothing
+  - mixup
+  - cutout
+  - grad_clip
+  - warmup_epochs
+  - aug_level
+launch:
+  command:
+    - uv
+    - run
+    - --project
+    - .
+    - python
+    - scripts/run_experiment.py
+    - --out
+    - "{run_dir}"
+    - --overrides
+    - "{overrides_file}"
+    - --seed
+    - "{seed}"
+    - --gpu
+    - "{gpu}"
+  env:
+    PYTHONUNBUFFERED: "1"
+done_markers:
+  - "EXIT_CODE=0"
+fail_markers:
+  - "Traceback (most recent call last)"
+  - "CUDA out of memory"
+  - "EXIT_CODE="

@@ -1,0 +1,12 @@
+[project]
+name = "aea-etth1-forecast"
+version = "0.1.0"
+description = "ETTh1 long-horizon forecasting (Informer/PatchTST-style) for AEA"
+requires-python = ">=3.10"
+dependencies = [
+  "torch==2.10.0",
+  "numpy>=1.26",
+]
+
+[tool.uv]
+package = false

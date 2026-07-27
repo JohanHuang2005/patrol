@@ -1,0 +1,65 @@
+name: etth1_forecast
+adapter: generic
+project_root: examples/etth1_forecast
+mode: explore
+gpus: [0, 1, 2]
+budgets:
+  max_runs: 12
+  max_llm_calls: 16
+  max_wall_hours: 48
+objective:
+  primary_metric: val_mse
+  higher_is_better: false
+seed_queue:
+  - slug: baseline
+    variant: patchtst_h96
+    seed: 0
+    method: patchtst
+    overrides:
+      - model=patchtst
+      - seq_len=96
+      - pred_len=96
+      - patch_len=16
+      - stride=8
+      - d_model=256
+      - n_heads=8
+      - n_layers=4
+      - epochs=120
+      - lr=0.001
+      - batch_size=64
+      - weight_decay=0.0001
+      - dropout=0.1
+      - optimizer=adamw
+      - scheduler=cosine
+      - warmup_epochs=3
+      - grad_clip=1.0
+explore:
+  whitelist:
+    - lr
+    - batch_size
+    - epochs
+    - weight_decay
+    - dropout
+    - d_model
+    - n_heads
+    - n_layers
+    - patch_len
+    - stride
+    - seq_len
+    - pred_len
+    - model
+    - optimizer
+    - scheduler
+    - grad_clip
+    - warmup_epochs
+  triggers: [run_finished, stalled, plateau, failed]
+  max_new_variants_per_tick: 3
+  quiet_sec: 180
+  stall_sec: 1800
+llm:
+  base_url: http://127.0.0.1:8012/v1
+  api_key: sk-a800-unified-local
+  model: gpt-5.4-mini
+patrol:
+  interval_sec: 900
+  timeout_sec: 600

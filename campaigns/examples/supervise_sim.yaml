@@ -1,0 +1,35 @@
+name: supervise_sim
+adapter: generic
+project_root: /home/huangyouhan/projects/auto-experiment-agentic/examples/toy_project
+mode: explore
+tick_sec: 5
+gpus: [1, 2]
+budgets:
+  max_runs: 2
+  max_llm_calls: 2
+  max_wall_hours: 1
+objective:
+  primary_metric: score
+  higher_is_better: true
+seed_queue:
+  - slug: baseline
+    variant: v0
+    seed: 0
+    method: toy
+    overrides:
+      - lr=0.01
+      - width=8
+      - steps=12
+explore:
+  whitelist: [lr, width, steps]
+  triggers: [run_finished, stalled, plateau, failed]
+  max_new_variants_per_tick: 1
+  quiet_sec: 20
+  stall_sec: 60
+llm:
+  base_url: http://127.0.0.1:8012/v1
+  api_key: sk-a800-unified-local
+  model: gpt-5.4-mini
+patrol:
+  interval_sec: 30
+  timeout_sec: 180
