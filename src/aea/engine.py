@@ -6,7 +6,6 @@ from typing import Any
 
 from aea.adapters.base import ExperimentAdapter
 from aea.adapters.generic import GenericAdapter
-from aea.adapters.gtt import GttAdapter
 from aea.campaign import CampaignSpec, LaunchBlock
 from aea.decisions import budget_allows_launch, enqueue_from_pi, maybe_stop
 from aea.gpu import pick_idle_gpu
@@ -32,11 +31,13 @@ class Engine:
         self.adapter = self._make_adapter(spec)
 
     def _make_adapter(self, spec: CampaignSpec) -> ExperimentAdapter:
-        if spec.adapter == "generic":
+        if spec.adapter in ("generic", "", None):
             return GenericAdapter(spec)
         if spec.adapter == "gtt":
-            return GttAdapter(spec)
-        raise ValueError(f"unknown adapter: {spec.adapter} (use generic|gtt)")
+            raise ValueError(
+                "adapter=gtt removed from the supported path; use generic + aea.project.yaml"
+            )
+        raise ValueError(f"unknown adapter: {spec.adapter} (use generic)")
 
     def _resolve_run_dir(self, rec: RunRecord) -> str | None:
         resolve = getattr(self.adapter, "resolve_missing_run_dir", None)

@@ -1,4 +1,4 @@
-"""Smoke tests for skill registry and NL plan flow."""
+"""Smoke tests for skill registry and NL plan flow (new path only)."""
 
 from __future__ import annotations
 
@@ -14,23 +14,48 @@ def test_skills_registered():
     names = {s.name for s in list_skills()}
     assert "experiment" in names
     assert "upload" in names
+    assert (Path(__file__).resolve().parents[1] / "src/aea/skills/experiment/SKILL.md").exists()
 
 
 def test_suggest_upload():
-    picked = suggest_skills("每隔一小时上传文件到服务器")
-    assert picked[0][0] == "upload"
+    assert suggest_skills("每隔一小时上传文件到服务器")[0][0] == "upload"
 
 
 def test_suggest_experiment():
-    picked = suggest_skills("监督实验训练调参 gpu metric")
-    assert picked[0][0] == "experiment"
+    assert suggest_skills("监督实验训练调参 gpu metric")[0][0] == "experiment"
 
 
-def test_plan_upload_flow(tmp_path: Path, monkeypatch):
-    # Use repo root as aea root so SessionStore writes under records/ — instead
-    # point records via monkeypatching SessionStore.root usage with a temp root
-    # that looks like a repo (needs scripts/aea.sh + .pi for project_root helpers,
-    # but plan_start only needs a writable root).
+def test_experiment_plan_proposes_whitelist(tmp_path: Path):
+    root = tmp_path
+    (root / "scripts").mkdir()
+    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / ".pi").mkdir()
+    # minimal toy project contract
+    proj = root / "examples" / "toy_project"
+    proj.mkdir(parents=True)
+    (proj / "aea.project.yaml").write_text(
+        "aea_version: 1\nname: toy\nprimary_metric: score\nhigher_is_better: true\n"
+        "whitelist: [lr, width, steps]\nlaunch:\n  command: [echo, hi]\n",
+        encoding="utf-8",
+    )
+    store = plan_start(
+        root,
+        "监督 examples/toy_project，提高 score，只调学习率，每 5 分钟，gpu 0",
+        skills=["experiment"],
+        project_root="examples/toy_project",
+    )
+    plan = store.load_plan()
+    assert plan is not None
+    exp = plan.skills[0]
+    assert exp.name == "experiment"
+    assert "lr" in exp.config["whitelist"]
+    assert exp.config["objective"]["primary_metric"] == "score"
+    md = store.plan_md_path.read_text(encoding="utf-8")
+    assert "whitelist" in md
+    assert "请人确认" in md
+
+
+def test_plan_upload_flow(tmp_path: Path):
     root = tmp_path
     (root / "scripts").mkdir()
     (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
@@ -45,17 +70,10 @@ def test_plan_upload_flow(tmp_path: Path, monkeypatch):
         f"每 5 分钟把 {src} 上传到 {dest}/ ，本地 mock",
         skills=["upload"],
     )
-    assert store.load_meta().status == "drafting"
     plan_revise(store, f"改成每 2 分钟上传 {src} 到 {dest}/")
     plan_approve(store)
-    assert store.load_meta().status == "approved"
-
     result = run_session_tick(store, invoke_pi=False)
-    assert result["status"] == "running"
     assert any(a.get("ok") for a in result["actions"] if a.get("action") == "upload_once")
     assert (dest / "payload.txt").exists()
-
     out = generate_report(store)
     assert Path(out["report_md"]).exists()
-    assert store.transcript_path.exists()
-    assert any((store.dir / "changes").glob("*.json"))

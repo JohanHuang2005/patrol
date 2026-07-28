@@ -1,4 +1,8 @@
-"""Experiment-skill — condensed AEA experiment monitor/launch ops."""
+"""Experiment-skill — periodic experiment supervision from an approved plan.
+
+Config (whitelist, objective, seed, gpus) is drafted into the session plan for
+human review; after approve, ops uses the frozen plan config only.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +20,10 @@ class ExperimentSkill:
         return SkillInfo(
             name="experiment",
             title="Experiment supervision",
-            description="Monitor training runs, fill idle GPUs, enqueue whitelist overrides.",
+            description=(
+                "Draft experiment plan (objective/whitelist/seed), then monitor runs, "
+                "fill idle GPUs, and enqueue whitelist overrides."
+            ),
             keywords=[
                 "实验",
                 "训练",
@@ -31,18 +38,27 @@ class ExperimentSkill:
                 "pendulum",
                 "resnet",
                 "patchtst",
-                "campaign",
                 "explore",
                 "调参",
                 "监控实验",
+                "监督",
             ],
         )
 
     def draft_config(self, nl: str, ctx: dict[str, Any]) -> dict[str, Any]:
+        """Propose config for the human-readable plan (not silently frozen yet)."""
+        aea_root = Path(str(ctx.get("aea_root") or "."))
         project_root = ctx.get("project_root") or _guess_project_root(nl)
-        metric, higher = _guess_objective(nl)
-        gpus = _guess_gpus(nl)
-        cfg: dict[str, Any] = {
+        root_path = _resolve_project(aea_root, project_root)
+        contract = _load_contract(root_path)
+
+        metric, higher, metric_reason = _propose_objective(nl, contract)
+        project_whitelist = list(contract.get("whitelist") or [])
+        whitelist, wl_reason = _propose_whitelist(nl, project_whitelist)
+        seed, seed_reason = _propose_seed(nl, contract)
+        gpus, gpu_reason = _propose_gpus(nl)
+
+        return {
             "project_root": project_root,
             "adapter": "generic",
             "objective": {
@@ -50,63 +66,53 @@ class ExperimentSkill:
                 "higher_is_better": higher,
             },
             "gpus": gpus,
-            "whitelist": [],
-            "seed": {
-                "slug": "baseline",
-                "variant": "default",
-                "seed": 0,
-                "overrides": [],
+            "whitelist": whitelist,
+            "project_whitelist_full": project_whitelist,
+            "seed": seed,
+            "dry_launch": not bool(gpus),
+            "proposal_notes": {
+                "objective": metric_reason,
+                "whitelist": wl_reason,
+                "seed": seed_reason,
+                "gpus": gpu_reason,
+                "review_hint": (
+                    "请人确认：目标指标、可调参数白名单、初始 seed、GPU 列表。"
+                    "批准后按此配置运行；运行中仅允许 whitelist 内 enqueue。"
+                ),
             },
-            "campaign_yaml": None,
         }
-        if project_root:
-            root_path = Path(str(project_root))
-            # resolve relative to aea root if provided
-            aea_root = ctx.get("aea_root")
-            if aea_root and not root_path.is_absolute():
-                root_path = Path(aea_root) / root_path
-            contract = root_path / "aea.project.yaml"
-            if contract.exists():
-                try:
-                    import yaml
-
-                    raw = yaml.safe_load(contract.read_text(encoding="utf-8")) or {}
-                    cfg["objective"]["primary_metric"] = str(
-                        raw.get("primary_metric") or metric
-                    )
-                    cfg["objective"]["higher_is_better"] = bool(
-                        raw.get("higher_is_better", higher)
-                    )
-                    cfg["whitelist"] = [str(x) for x in (raw.get("whitelist") or [])]
-                    if not cfg["project_root"]:
-                        cfg["project_root"] = str(root_path)
-                except Exception:
-                    pass
-        return cfg
 
     def validate_config(self, config: dict[str, Any]) -> list[str]:
         errs: list[str] = []
         root = config.get("project_root")
         if not root:
-            errs.append("project_root is required")
-        elif not Path(str(root)).exists():
-            errs.append(f"project_root not found: {root}")
+            errs.append("project_root is required — tell me which examples/<name> to supervise")
         obj = config.get("objective") or {}
         if not obj.get("primary_metric"):
             errs.append("objective.primary_metric is required")
+        if not config.get("whitelist"):
+            errs.append("whitelist is empty — propose knobs or point at aea.project.yaml")
+        full = set(config.get("project_whitelist_full") or [])
+        if full:
+            bad = [k for k in (config.get("whitelist") or []) if k not in full]
+            if bad:
+                errs.append(f"whitelist keys not in project contract: {bad}")
         return errs
 
     def briefing(self, store: SessionStore, ref: SkillRef) -> str:
         cfg = ref.config
+        notes = cfg.get("proposal_notes") or {}
         lines = [
-            "### Experiment-skill",
+            "### Experiment-skill (approved plan config)",
             f"- project_root: `{cfg.get('project_root')}`",
             f"- objective: `{json.dumps(cfg.get('objective') or {}, ensure_ascii=False)}`",
             f"- gpus: `{cfg.get('gpus')}`",
             f"- whitelist: `{cfg.get('whitelist')}`",
-            "- Use tools: aea_tick / aea_enqueue / aea_status / aea_gpu (config-only explore).",
-            "- Do not kill mid-run training; enqueue a new run for new attempts.",
+            f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
+            "- Explore: config-only via enqueue; new attempt = new run_dir; do not kill mid-train.",
         ]
+        if notes:
+            lines.append(f"- proposal_notes: `{json.dumps(notes, ensure_ascii=False)}`")
         status = store.dir / "status.md"
         if status.exists():
             head = "\n".join(status.read_text(encoding="utf-8").splitlines()[:30])
@@ -115,38 +121,29 @@ class ExperimentSkill:
 
     def tools(self) -> list[ToolSpec]:
         return [
-            ToolSpec("aea_tick", "Refresh experiment ops (monitor + launch queued)."),
-            ToolSpec("aea_status", "Show experiment session status."),
-            ToolSpec("aea_enqueue", "Enqueue whitelist overrides from a parent run."),
-            ToolSpec("aea_gpu", "Show GPU idle snapshot."),
+            ToolSpec("aea_run_tick", "Session wakeup / ops tick for this experiment plan."),
+            ToolSpec("aea_enqueue", "Enqueue whitelist overrides from a parent run (session-scoped)."),
+            ToolSpec("aea_report", "Generate session report."),
         ]
 
     def on_tick(self, store: SessionStore, ref: SkillRef) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
         cfg = dict(ref.config)
-        campaign_yaml = cfg.get("campaign_yaml")
-        if not campaign_yaml:
-            campaign_yaml = _ensure_session_campaign(store, cfg)
-            if campaign_yaml:
-                cfg["campaign_yaml"] = campaign_yaml
-                _persist_exp_config(store, cfg)
-        if not campaign_yaml:
-            actions.append({"type": "skip", "reason": "no campaign_yaml; plan-only mode"})
-            return actions
+        campaign_yaml = _ensure_plan_campaign(store, cfg)
+        cfg["campaign_yaml"] = campaign_yaml
+        _persist_exp_config(store, cfg)
         try:
             from aea.campaign import load_campaign
             from aea.engine import Engine
 
             aea_root = store.root
-            spec = load_campaign(Path(str(campaign_yaml)))
+            spec = load_campaign(Path(campaign_yaml))
             if spec.project_root and not Path(spec.project_root).is_absolute():
                 spec.project_root = str((aea_root / spec.project_root).resolve())
             spec.report_dir = str(store.dir)
             spec.state_dir = str(store.dir)
             engine = Engine(spec, aea_root)
-            dry = bool(cfg.get("dry_launch"))
-            if not (cfg.get("gpus") or []):
-                dry = True
+            dry = bool(cfg.get("dry_launch")) or not (cfg.get("gpus") or [])
             path = engine.tick(dry_launch=dry, sync=False)
             actions.append({"type": "tick", "status_path": str(path), "dry_launch": dry})
         except Exception as exc:  # noqa: BLE001
@@ -179,11 +176,37 @@ class ExperimentSkill:
             "## Experiment-skill",
             f"- project_root: {cfg.get('project_root')}",
             f"- objective: {json.dumps(cfg.get('objective') or {}, ensure_ascii=False)}",
+            f"- whitelist: {cfg.get('whitelist')}",
+            f"- gpus: {cfg.get('gpus')}",
         ]
         status = store.dir / "status.md"
         if status.exists():
-            lines += ["", "### Latest status.md", "```", status.read_text(encoding="utf-8")[:4000], "```"]
+            lines += ["", "### Latest status.md", "```", status.read_text(encoding="utf-8")[:6000], "```"]
         return "\n".join(lines) + "\n"
+
+
+def _resolve_project(aea_root: Path, project_root: str | None) -> Path | None:
+    if not project_root:
+        return None
+    p = Path(project_root)
+    if not p.is_absolute():
+        p = aea_root / p
+    return p if p.exists() else None
+
+
+def _load_contract(root_path: Path | None) -> dict[str, Any]:
+    if root_path is None:
+        return {}
+    path = root_path / "aea.project.yaml"
+    if not path.exists():
+        return {}
+    try:
+        import yaml
+
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
 
 
 def _guess_project_root(nl: str) -> str | None:
@@ -196,27 +219,95 @@ def _guess_project_root(nl: str) -> str | None:
     return None
 
 
-def _guess_objective(nl: str) -> tuple[str, bool]:
+def _propose_objective(nl: str, contract: dict[str, Any]) -> tuple[str, bool, str]:
     text = nl.lower()
+    if contract.get("primary_metric"):
+        metric = str(contract["primary_metric"])
+        higher = bool(contract.get("higher_is_better", True))
+        # NL can override direction
+        if "越低越好" in nl or "minimize" in text or "降低" in nl:
+            higher = False
+        if "越高越好" in nl or "maximize" in text or "提高" in nl or "提升" in nl:
+            higher = True
+        return metric, higher, f"from aea.project.yaml primary_metric={metric}"
     if "val_mse" in text or ("mse" in text and "val" in text):
-        return "val_mse", False
+        return "val_mse", False, "NL mentioned val_mse / mse"
     if "val_acc" in text or "accuracy" in text or "准确率" in text:
-        return "val_acc", True
+        return "val_acc", True, "NL mentioned accuracy"
     if "eval_return" in text or "回报" in text:
-        return "eval_return", True
+        return "eval_return", True, "NL mentioned eval_return"
     if "越低越好" in nl or "minimize" in text:
-        return "score", False
-    return "score", True
+        return "score", False, "NL said minimize; default metric=score"
+    return "score", True, "default score (higher better); confirm in plan"
 
 
-def _guess_gpus(nl: str) -> list[int]:
+def _propose_whitelist(nl: str, project_whitelist: list[str]) -> tuple[list[str], str]:
+    """Agent proposal: prefer knobs mentioned in NL; else full project whitelist."""
+    if not project_whitelist:
+        # invent a minimal safe set from NL tokens
+        guessed = []
+        for key in ("lr", "learning_rate", "batch_size", "epochs", "width", "steps", "dropout", "hidden"):
+            if key.replace("_", "") in nl.lower().replace("_", "") or key in nl:
+                guessed.append("lr" if key == "learning_rate" else key)
+        guessed = list(dict.fromkeys(guessed)) or ["lr"]
+        return guessed, "no project whitelist; guessed from NL (please edit)"
+
+    mentioned: list[str] = []
+    low = nl.lower()
+    for key in project_whitelist:
+        # match key or common Chinese/English hints
+        if key.lower() in low or key.replace("_", "") in low.replace("_", ""):
+            mentioned.append(key)
+    # also map colloquial
+    colloquial = {
+        "学习率": "lr",
+        "批大小": "batch_size",
+        "batch": "batch_size",
+        "epoch": "epochs",
+        "层数": "n_layers",
+        "dropout": "dropout",
+        "宽度": "width",
+        "hidden": "hidden",
+    }
+    for word, key in colloquial.items():
+        if word in nl or word in low:
+            if key in project_whitelist and key not in mentioned:
+                mentioned.append(key)
+
+    if mentioned:
+        return mentioned, f"NL mentioned subset of project whitelist: {mentioned}"
+    return list(project_whitelist), (
+        f"NL did not name knobs; proposing full project whitelist ({len(project_whitelist)} keys) for human to trim"
+    )
+
+
+def _propose_seed(nl: str, contract: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    seed = {
+        "slug": "baseline",
+        "variant": "default",
+        "seed": 0,
+        "overrides": [],
+    }
+    m = re.search(r"seed\s*[:=]?\s*(\d+)", nl.lower())
+    if m:
+        seed["seed"] = int(m.group(1))
+        return seed, f"seed from NL = {seed['seed']}"
+    # optional default overrides from contract examples — keep empty for human fill
+    return seed, "baseline seed=0 with empty overrides (edit before approve if needed)"
+
+
+def _propose_gpus(nl: str) -> tuple[list[int], str]:
     m = re.search(r"gpu[s]?\s*[:=]?\s*\[([0-9,\s]+)\]", nl.lower())
     if m:
-        return [int(x.strip()) for x in m.group(1).split(",") if x.strip().isdigit()]
+        gpus = [int(x.strip()) for x in m.group(1).split(",") if x.strip().isdigit()]
+        return gpus, f"gpus from NL list: {gpus}"
     nums = re.findall(r"gpu\s*(\d+)", nl.lower())
     if nums:
-        return [int(x) for x in nums]
-    return []
+        gpus = [int(x) for x in nums]
+        return gpus, f"gpus from NL: {gpus}"
+    if re.search(r"自动|auto\s*gpu|空闲", nl):
+        return [], "NL asked auto/idle; leave gpus empty for human to fill or dry_launch"
+    return [], "gpus not specified — empty means dry_launch until human sets GPUs in plan revise"
 
 
 def _persist_exp_config(store: SessionStore, cfg: dict[str, Any]) -> None:
@@ -230,34 +321,38 @@ def _persist_exp_config(store: SessionStore, cfg: dict[str, Any]) -> None:
     store.save_plan(plan, snapshot=False)
 
 
-def _ensure_session_campaign(store: SessionStore, cfg: dict[str, Any]) -> str | None:
-    """Write a minimal campaign yaml into the session so Engine can tick."""
+def _ensure_plan_campaign(store: SessionStore, cfg: dict[str, Any]) -> str:
+    """Materialize an internal campaign yaml from the approved plan config only."""
     import yaml
 
     project_root = cfg.get("project_root")
     if not project_root:
-        return None
+        raise ValueError("experiment config missing project_root")
     obj = cfg.get("objective") or {}
-    name = f"session_{store.session_id}"
-    path = store.dir / "campaign.generated.yaml"
+    seed = cfg.get("seed") or {}
+    path = store.dir / "campaign.from_plan.yaml"
     payload = {
-        "name": name,
+        "name": f"session_{store.session_id}",
         "adapter": cfg.get("adapter") or "generic",
         "project_root": project_root,
         "mode": "explore",
-        "gpus": cfg.get("gpus") or [],
-        "budgets": {"max_runs": 8, "max_llm_calls": 20, "max_wall_hours": 48},
+        "gpus": list(cfg.get("gpus") or []),
+        "budgets": {
+            "max_runs": int((cfg.get("budgets") or {}).get("max_runs", 12)),
+            "max_llm_calls": int((cfg.get("budgets") or {}).get("max_llm_calls", 16)),
+            "max_wall_hours": float((cfg.get("budgets") or {}).get("max_wall_hours", 48)),
+        },
         "objective": {
             "primary_metric": obj.get("primary_metric") or "score",
             "higher_is_better": bool(obj.get("higher_is_better", True)),
         },
         "seed_queue": [
             {
-                "slug": (cfg.get("seed") or {}).get("slug") or "baseline",
-                "variant": (cfg.get("seed") or {}).get("variant") or "default",
-                "seed": int((cfg.get("seed") or {}).get("seed") or 0),
-                "method": "default",
-                "overrides": list((cfg.get("seed") or {}).get("overrides") or []),
+                "slug": seed.get("slug") or "baseline",
+                "variant": seed.get("variant") or "default",
+                "seed": int(seed.get("seed") or 0),
+                "method": seed.get("method") or "default",
+                "overrides": list(seed.get("overrides") or []),
             }
         ],
         "explore": {

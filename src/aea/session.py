@@ -105,7 +105,7 @@ class Plan:
 
     def to_markdown(self) -> str:
         lines = [
-            f"# Plan v{self.version}",
+            f"# Plan v{self.version} — 请人确认后再 approve",
             "",
             "## Goal",
             self.goal or "(empty)",
@@ -113,21 +113,54 @@ class Plan:
             "## Success criteria",
             self.success_criteria or "(empty)",
             "",
-            "## Skills",
+            "## Skills & proposed configs",
+            "",
+            "_以下配置由 skill 根据自然语言起草，请检查后 `aea plan revise` 或 `aea plan approve`。_",
+            "",
         ]
         if not self.skills:
             lines.append("- (none selected)")
         for s in self.skills:
-            lines.append(f"- `{s.name}`")
-            if s.config:
-                cfg = json.dumps(s.config, ensure_ascii=False, indent=2)
-                lines.append("  ```json")
-                for ln in cfg.splitlines():
-                    lines.append(f"  {ln}")
-                lines.append("  ```")
+            lines.append(f"### Skill `{s.name}`")
+            notes = (s.config or {}).get("proposal_notes")
+            if notes:
+                lines.append("")
+                lines.append("**起草说明**")
+                if isinstance(notes, dict):
+                    for k, v in notes.items():
+                        lines.append(f"- {k}: {v}")
+                else:
+                    lines.append(f"- {notes}")
+            # highlight key fields for experiment
+            if s.name == "experiment":
+                obj = s.config.get("objective") or {}
+                lines += [
+                    "",
+                    f"- **objective**: `{obj}`",
+                    f"- **whitelist**（可调参数）: `{s.config.get('whitelist')}`",
+                    f"- **project_whitelist_full**（项目允许全集）: `{s.config.get('project_whitelist_full')}`",
+                    f"- **seed**: `{s.config.get('seed')}`",
+                    f"- **gpus**: `{s.config.get('gpus')}`",
+                    f"- **project_root**: `{s.config.get('project_root')}`",
+                ]
+            elif s.name == "upload":
+                lines += [
+                    "",
+                    f"- **src**: `{s.config.get('src')}`",
+                    f"- **dest**: `{s.config.get('dest')}`",
+                    f"- **mode**: `{s.config.get('mode')}`",
+                ]
+            lines.append("")
+            lines.append("<details><summary>raw config json</summary>")
+            lines.append("")
+            lines.append("```json")
+            lines.append(json.dumps(s.config, ensure_ascii=False, indent=2))
+            lines.append("```")
+            lines.append("")
+            lines.append("</details>")
+            lines.append("")
         sch = self.schedule
         lines += [
-            "",
             "## Schedule",
             f"- initial_interval_sec: {sch.initial_interval_sec}",
             f"- min/max: {sch.min_interval_sec} / {sch.max_interval_sec}",
