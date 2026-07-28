@@ -24,7 +24,9 @@ description: AEA lab skills for the Pi agent — monitor, launch, enqueue. Human
 
 ## Hard rules
 
-- Whitelist-only config changes.
+- Whitelist-only config changes via `aea_enqueue`.
+- **Never edit `campaigns/*.yaml` budgets** (`max_runs` / `max_llm_calls` / `max_wall_hours`).
+  These are human-owned and **frozen into `state.json` at campaign start**; YAML edits are ignored for enforcement.
 - New attempt = new run dir; do not kill mid-train.
 - Do not tell humans to use `aea tick` as the start command — that is ops-only.
 - Do not select Copilot / non-local models.

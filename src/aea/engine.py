@@ -45,9 +45,12 @@ class Engine:
         return resolve(tmux_session=rec.tmux_session)
 
     def load_or_init(self) -> CampaignState:
+        from aea.budgets import ensure_frozen_budgets
+
         state = self.store.load()
         if state is None:
             state = CampaignState(name=self.spec.name, started_at=time.time())
+            ensure_frozen_budgets(state, self.spec)
             for block in self.spec.seed_queue:
                 enqueue_launch(state, block)
             for att in self.spec.attach:
@@ -57,6 +60,10 @@ class Engine:
                     label=att.label,
                     gpu=att.gpu,
                 )
+            self.store.save(state)
+            return state
+        # Existing campaign: freeze once from current yaml if missing (first upgrade).
+        if ensure_frozen_budgets(state, self.spec):
             self.store.save(state)
         return state
 

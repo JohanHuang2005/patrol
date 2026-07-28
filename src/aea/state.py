@@ -62,6 +62,9 @@ class CampaignState:
     stopped_reason: str | None = None
     runs: dict[str, RunRecord] = field(default_factory=dict)
     queue_order: list[str] = field(default_factory=list)
+    # Human-owned stop limits; frozen at first ops touch. Agent edits to
+    # campaigns/*.yaml budgets MUST NOT change enforcement.
+    frozen_budgets: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -72,6 +75,7 @@ class CampaignState:
             "stopped": self.stopped,
             "stopped_reason": self.stopped_reason,
             "queue_order": list(self.queue_order),
+            "frozen_budgets": self.frozen_budgets,
             "runs": {k: v.to_dict() for k, v in self.runs.items()},
         }
 
@@ -100,6 +104,9 @@ class CampaignState:
                 terminal_reason=raw.get("terminal_reason"),
                 explored_from=raw.get("explored_from"),
             )
+        frozen = data.get("frozen_budgets")
+        if frozen is not None and not isinstance(frozen, dict):
+            frozen = None
         return cls(
             name=data["name"],
             started_at=float(data.get("started_at") or time.time()),
@@ -109,6 +116,7 @@ class CampaignState:
             stopped_reason=data.get("stopped_reason"),
             runs=runs,
             queue_order=list(data.get("queue_order") or []),
+            frozen_budgets=frozen,
         )
 
 

@@ -1,7 +1,6 @@
 node_modules/
 pi/node_modules/
 sessions/
-archive/sessions/
 .pi/agent/sessions/
 .pi/agent/npm/
 .pi/agent/git/

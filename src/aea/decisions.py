@@ -5,23 +5,26 @@ from pathlib import Path
 from typing import Any
 
 from aea.campaign import CampaignSpec, LaunchBlock
+from aea.budgets import effective_budgets
 from aea.queue import append_jsonl, enqueue_launch
 from aea.state import CampaignState, RunRecord
 
 
 def budget_allows_launch(state: CampaignState, spec: CampaignSpec) -> tuple[bool, str | None]:
+    budgets = effective_budgets(state, spec)
     if state.stopped:
         return False, state.stopped_reason or "stopped"
-    if state.launched_runs >= spec.budgets.max_runs:
+    if state.launched_runs >= budgets.max_runs:
         return False, "max_runs"
     wall_h = (time.time() - state.started_at) / 3600.0
-    if wall_h >= spec.budgets.max_wall_hours:
+    if wall_h >= budgets.max_wall_hours:
         return False, "max_wall_hours"
     return True, None
 
 
 def budget_allows_enqueue(state: CampaignState, spec: CampaignSpec) -> tuple[bool, str | None]:
-    if state.llm_calls >= spec.budgets.max_llm_calls:
+    budgets = effective_budgets(state, spec)
+    if state.llm_calls >= budgets.max_llm_calls:
         return False, "max_llm_calls"
     return budget_allows_launch(state, spec)
 
@@ -29,8 +32,9 @@ def budget_allows_enqueue(state: CampaignState, spec: CampaignSpec) -> tuple[boo
 def maybe_stop(state: CampaignState, spec: CampaignSpec) -> None:
     if state.stopped:
         return
+    budgets = effective_budgets(state, spec)
     wall_h = (time.time() - state.started_at) / 3600.0
-    if wall_h >= spec.budgets.max_wall_hours:
+    if wall_h >= budgets.max_wall_hours:
         state.stopped = True
         state.stopped_reason = "max_wall_hours"
 

@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from aea.budgets import effective_budgets
 from aea.campaign import CampaignSpec
 from aea.gpu import GpuInfo, query_gpus
 from aea.queue import append_jsonl
@@ -157,11 +158,18 @@ def render_status_md(
     lines.append(f"- Updated: `{time.strftime('%Y-%m-%d %H:%M:%S')}`")
     lines.append(f"- Mode: `{spec.mode}`")
     lines.append(f"- Stopped: `{state.stopped}` ({state.stopped_reason or '-'})")
-    lines.append(f"- Launched runs: `{state.launched_runs}` / max `{spec.budgets.max_runs}`")
-    lines.append(f"- LLM calls: `{state.llm_calls}` / max `{spec.budgets.max_llm_calls}`")
+    budgets = effective_budgets(state, spec)
+    lines.append(f"- Launched runs: `{state.launched_runs}` / max `{budgets.max_runs}` (frozen)")
+    lines.append(f"- LLM calls: `{state.llm_calls}` / max `{budgets.max_llm_calls}` (frozen)")
     lines.append(f"- Queue: `{len(state.queue_order)}`")
     lines.append(f"- GPUs allowlist: `{spec.gpus}` (fill idle in parallel)")
     lines.append("")
+    lines.append(
+        f"- Budget lock: `max_runs={budgets.max_runs}` "
+        f"`max_llm_calls={budgets.max_llm_calls}` "
+        f"`max_wall_hours={budgets.max_wall_hours}` "
+        "(human-owned; campaign YAML edits by agent are ignored)"
+    )
     if token_summary and isinstance(token_summary.get("totals"), dict):
         t = token_summary["totals"]
         lines.append("## Token usage (local LLM)")

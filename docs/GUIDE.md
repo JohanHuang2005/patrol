@@ -117,9 +117,9 @@ auto-experiment-agentic/
 
 ## 硬边界
 
-1. 只改 whitelist 配置  
+1. 只改 whitelist 配置（`aea_enqueue`）  
 2. 新尝试 = 新 run 目录；不中途 kill+relaunch  
-3. `max_runs` / `max_llm_calls` / `max_wall_hours` 预算  
+3. **`max_runs` / `max_llm_calls` / `max_wall_hours` 为人设、启动时冻结进 `state.json`；Agent 改 campaign YAML 无效**  
 4. 思考只发生在 Pi 被成功唤醒时  
 
 ---
@@ -133,7 +133,7 @@ A：`tick` 只运维。必须用 `./scripts/run.sh` 挂上定时器。
 A：`export SCREENDIR=$HOME/.screen`。
 
 **Q：launch blocked: max_runs？**  
-A：预算用尽；调高 `budgets.max_runs` 或清 `records/<name>/state.json`。
+A：预算用尽。由**人**改高 `campaigns/<name>.yaml` 的 `budgets` 后，必须清 `records/<name>/state.json`（或删掉其中的 `frozen_budgets`）再开；Agent 改 YAML 不会解锁。
 
 ---
 
