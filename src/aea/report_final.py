@@ -63,6 +63,10 @@ def generate_report(store: SessionStore) -> dict[str, str]:
     store.report_path.write_text(md, encoding="utf-8")
     store.report_txt_path.write_text(md, encoding="utf-8")
 
+    from aea.token_usage import ensure_token_usage_summary
+
+    ensure_token_usage_summary(store)
+
     out = {"report_md": str(store.report_path), "report_txt": str(store.report_txt_path)}
     canvas = _maybe_write_canvas(store, plan.goal if plan else store.session_id, meta.status if meta else "", n_events, n_changes)
     if canvas:

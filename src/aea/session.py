@@ -50,11 +50,14 @@ class ScheduleSpec:
         return cls(**{k: v for k, v in data.items() if k in known})
 
 
+from aea.defaults import DEFAULT_SESSION_BUDGETS
+
+
 @dataclass
 class BudgetsSpec:
-    max_wakeups: int = 200
-    max_wall_hours: float = 48.0
-    max_failures: int = 20
+    max_wakeups: int = int(DEFAULT_SESSION_BUDGETS["max_wakeups"])
+    max_wall_hours: float = float(DEFAULT_SESSION_BUDGETS["max_wall_hours"])
+    max_failures: int = int(DEFAULT_SESSION_BUDGETS["max_failures"])
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -106,6 +109,8 @@ class Plan:
     def to_markdown(self) -> str:
         lines = [
             f"# Plan v{self.version} — 请人确认后再 approve",
+            "",
+            "_一次**监督任务**对应一个 session（`records/<session_id>/`）；内部运行规格见 `campaign.from_plan.yaml`。_",
             "",
             "## Goal",
             self.goal or "(empty)",

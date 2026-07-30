@@ -6,6 +6,7 @@ from typing import Any
 
 from aea.campaign import CampaignSpec, LaunchBlock
 from aea.budgets import effective_budgets
+from aea.guardrails import filter_whitelist_overrides
 from aea.queue import append_jsonl, enqueue_launch
 from aea.state import CampaignState, RunRecord
 
@@ -67,21 +68,8 @@ def enqueue_from_pi(
     if rec is None:
         raise ValueError(f"unknown from_run_id: {from_run_id}")
 
-    if any(r.explored_from == from_run_id and r.status in ("queued", "running", "done") for r in state.runs.values()):
-        append_jsonl(
-            decisions_path,
-            {
-                "ts": time.time(),
-                "run_id": from_run_id,
-                "action": "skip",
-                "reason": "already_explored",
-                "backend": "pi",
-            },
-        )
-        return None
-
     base = LaunchBlock.from_dict(rec.launch) if rec.launch else _default_block_from_attach(rec, spec)
-    allowed = _filter_whitelist(overrides, spec.explore.whitelist)
+    allowed = filter_whitelist_overrides(overrides, spec.explore.whitelist)
     if not allowed:
         append_jsonl(
             decisions_path,
@@ -91,6 +79,27 @@ def enqueue_from_pi(
                 "action": "reject",
                 "reason": "no_whitelist_overrides",
                 "overrides": overrides,
+                "backend": "pi",
+            },
+        )
+        return None
+
+    # Allow multiple children from one parent when explore overrides differ.
+    # Only skip exact duplicate explore sets (same parent + same whitelist knobs).
+    if any(
+        r.explored_from == from_run_id
+        and r.status in ("queued", "running", "done")
+        and _child_has_explore_overrides(r, allowed)
+        for r in state.runs.values()
+    ):
+        append_jsonl(
+            decisions_path,
+            {
+                "ts": time.time(),
+                "run_id": from_run_id,
+                "action": "skip",
+                "reason": "already_explored",
+                "overrides": allowed,
                 "backend": "pi",
             },
         )
@@ -125,17 +134,20 @@ def enqueue_from_pi(
     return child
 
 
-def _filter_whitelist(overrides: list[str], whitelist: list[str]) -> list[str]:
-    allowed: list[str] = []
-    for line in overrides:
-        line = line.strip()
+def _child_has_explore_overrides(rec: RunRecord, allowed: list[str]) -> bool:
+    """True if child's launch overrides already contain the same explore knobs."""
+    launch = rec.launch or {}
+    have: dict[str, str] = {}
+    for line in launch.get("overrides") or []:
         if "=" not in line:
             continue
         k, v = line.split("=", 1)
-        k, v = k.strip(), v.strip()
-        if k in whitelist:
-            allowed.append(f"{k}={v}")
-    return allowed
+        have[k.strip()] = v.strip()
+    for line in allowed:
+        k, v = line.split("=", 1)
+        if have.get(k.strip()) != v.strip():
+            return False
+    return bool(allowed)
 
 
 def _merge_overrides(base: list[str], new: list[str]) -> list[str]:

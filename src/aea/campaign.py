@@ -7,15 +7,14 @@ from typing import Any
 import yaml
 
 
-# Legacy optional expand token; empty unless GTT_WORKSPACE is set in the environment.
-DEFAULT_GTT_WORKSPACE = __import__("os").environ.get("GTT_WORKSPACE", "")
+from aea.defaults import DEFAULT_CAMPAIGN_BUDGETS
 
 
 @dataclass
 class Budgets:
-    max_runs: int = 8
-    max_llm_calls: int = 20
-    max_wall_hours: float = 48.0
+    max_runs: int = int(DEFAULT_CAMPAIGN_BUDGETS["max_runs"])
+    max_llm_calls: int = int(DEFAULT_CAMPAIGN_BUDGETS["max_llm_calls"])
+    max_wall_hours: float = float(DEFAULT_CAMPAIGN_BUDGETS["max_wall_hours"])
 
 
 @dataclass
@@ -110,7 +109,6 @@ class CampaignSpec:
     tick_sec: int = 3600  # legacy alias; prefer patrol.interval_sec
     gpus: list[int] = field(default_factory=list)
     project_root: str | None = None
-    gtt_workspace: str = DEFAULT_GTT_WORKSPACE
     budgets: Budgets = field(default_factory=Budgets)
     objective: Objective = field(default_factory=Objective)
     seed_queue: list[LaunchBlock] = field(default_factory=list)
@@ -130,8 +128,6 @@ class CampaignSpec:
             return Path(aea_root) / "records" / self.name
         if self.project_root:
             return Path(self.project_root) / "reports" / self.name
-        if self.gtt_workspace:
-            return Path(self.gtt_workspace) / "runtime" / "runs" / "shared" / self.name
         return Path("records") / self.name
 
     def resolved_state_dir(self, aea_root: Path) -> Path:
@@ -143,12 +139,9 @@ class CampaignSpec:
         if self.patrol.interval_sec and self.patrol.interval_sec > 0:
             return int(self.patrol.interval_sec)
         return int(self.tick_sec)
+
     def _expand(self, value: str) -> str:
-        out = (
-            value.replace("${GTT_WORKSPACE}", self.gtt_workspace)
-            .replace("${name}", self.name)
-            .replace("$GTT_WORKSPACE", self.gtt_workspace)
-        )
+        out = value.replace("${name}", self.name)
         if self.project_root:
             out = out.replace("${PROJECT_ROOT}", self.project_root).replace(
                 "$PROJECT_ROOT", self.project_root
@@ -203,17 +196,19 @@ def load_campaign(path: Path | str) -> CampaignSpec:
         )
 
     report = _as_dict(raw.get("report"))
-    adapter = str(raw.get("adapter") or ("gtt" if raw.get("gtt_workspace") and not raw.get("project_root") else "generic"))
-    if raw.get("project_root") and not raw.get("adapter"):
-        adapter = "generic"
+    adapter = str(raw.get("adapter") or "generic")
+    if adapter not in ("generic", "", None):
+        raise ValueError(
+            f"unsupported adapter={adapter!r}; only generic is supported "
+            "(see docs/CONTRACT.md appendix for removed GTT adapter)"
+        )
     return CampaignSpec(
         name=str(raw["name"]),
-        adapter=adapter,
+        adapter="generic",
         mode=str(raw.get("mode", "explore")),
         tick_sec=int(raw.get("tick_sec", 3600)),
         gpus=[int(x) for x in (raw.get("gpus") or [])],
         project_root=str(raw["project_root"]) if raw.get("project_root") else None,
-        gtt_workspace=str(raw.get("gtt_workspace", DEFAULT_GTT_WORKSPACE)),
         budgets=budgets,
         objective=objective,
         seed_queue=seed_queue,

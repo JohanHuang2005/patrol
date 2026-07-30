@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,7 @@ from aea.session import SessionStore
 from aea.skills import get_skill
 from aea.transcript import append_event, archive_text
 from aea.changes import record_change
+from aea.guardrails import get_project_boundary
 
 
 def build_briefing(store: SessionStore) -> str:
@@ -56,6 +59,12 @@ def build_briefing(store: SessionStore) -> str:
     return "\n".join(lines) + "\n"
 
 
+def summarize_tick_result(result: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
+    from aea.tool_summary import summarize_tick
+
+    return summarize_tick(result, full=full)
+
+
 def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[str, Any]:
     plan = store.load_plan()
     meta = store.load_meta()
@@ -87,7 +96,16 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
     brief_path = store.dir / "think" / f"patrol_briefing_{ts}.md"
     brief_path.parent.mkdir(parents=True, exist_ok=True)
     brief_path.write_text(briefing, encoding="utf-8")
-    append_event(store, role="system", content=briefing, event_type="briefing")
+    append_event(
+        store,
+        role="system",
+        content=(
+            f"briefing wakeup#{meta.wakeups} -> {brief_path} "
+            f"({len(briefing.encode('utf-8'))} bytes)"
+        ),
+        event_type="briefing",
+        meta={"path": str(brief_path), "bytes": len(briefing.encode("utf-8")), "wakeups": meta.wakeups},
+    )
     record_change(
         store,
         kind="tick",
@@ -109,6 +127,10 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
         meta.status = "stopped"
         meta.stopped_reason = "max_wakeups"
         store.save_meta(meta)
+
+    from aea.token_usage import ensure_token_usage_summary
+
+    ensure_token_usage_summary(store)
 
     return {
         "session_id": store.session_id,
@@ -164,6 +186,11 @@ def stop_session_daemon(store: SessionStore) -> str:
     stop_path = store.dir / "STOP"
     pid_path = store.dir / "daemon.pid"
     stop_path.write_text("1", encoding="utf-8")
+    meta = store.load_meta()
+    if meta and meta.status == "running":
+        meta.status = "stopped"
+        meta.stopped_reason = "daemon_stop"
+        store.save_meta(meta)
     if not pid_path.exists():
         return "no daemon.pid; STOP flag written"
     try:
@@ -174,8 +201,69 @@ def stop_session_daemon(store: SessionStore) -> str:
         return f"STOP written; kill failed: {exc}"
 
 
+def resume_session_daemon(store: SessionStore, *, invoke_pi: bool = True, foreground: bool = False) -> dict[str, Any]:
+    """Resume a stopped or interrupted supervision task daemon."""
+    meta = store.load_meta()
+    if meta is None:
+        raise RuntimeError("session missing meta")
+    if meta.status == "drafting":
+        raise RuntimeError("cannot resume drafting session; approve first")
+
+    stop_path = store.dir / "STOP"
+    if stop_path.exists():
+        stop_path.unlink()
+
+    if meta.status == "stopped" and meta.stopped_reason in (None, "daemon_stop", "manual"):
+        meta.status = "running"
+        meta.stopped_reason = None
+        store.save_meta(meta)
+    elif meta.status == "approved":
+        meta.status = "running"
+        store.save_meta(meta)
+
+    pid_path = store.dir / "daemon.pid"
+    if pid_path.exists():
+        try:
+            pid = int(pid_path.read_text(encoding="utf-8").strip())
+            os.kill(pid, 0)
+            sch = store.load_schedule()
+            return {
+                "status": "already_running",
+                "pid": pid,
+                "session_id": store.session_id,
+                "next_wake_at": sch.next_wake_at,
+            }
+        except (ProcessLookupError, ValueError, OSError):
+            pid_path.unlink(missing_ok=True)
+
+    if foreground:
+        run_session_daemon(store, invoke_pi=invoke_pi)
+        return {"status": "foreground_finished", "session_id": store.session_id}
+
+    log = store.dir / "patrol.log"
+    cmd = [sys.executable, "-m", "aea.cli", "run", "start", "--session", store.session_id, "--foreground"]
+    if not invoke_pi:
+        cmd.append("--no-pi")
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(store.root / "src")
+        + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else ""),
+    }
+    with log.open("a", encoding="utf-8") as fh:
+        subprocess.Popen(cmd, cwd=str(store.root), env=env, stdout=fh, stderr=subprocess.STDOUT)
+    sch = store.load_schedule()
+    return {
+        "status": "resumed",
+        "session_id": store.session_id,
+        "log": str(log),
+        "next_wake_at": sch.next_wake_at,
+    }
+
+
 def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
     """Optional Pi wake using env-configured model/provider (no A800 hardcode)."""
+    from aea.token_usage import ingest_patrol_sessions, snapshot_session_files
+
     pi_sh = store.root / "scripts" / "pi.sh"
     if not pi_sh.exists():
         return {"status": "skipped", "reason": "no scripts/pi.sh"}
@@ -187,12 +275,29 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         cmd += ["--provider", provider]
     if model:
         cmd += ["--model", model]
+    boundary = get_project_boundary(store)
+    patrol_env = {
+        **os.environ,
+        "no_proxy": os.environ.get("no_proxy", "127.0.0.1,localhost"),
+        "AEA_PATROL": "1",
+    }
+    if boundary is not None:
+        patrol_env["AEA_PROJECT_ROOT"] = str(boundary)
     prompt = (
-        "You are on AEA patrol for an approved session. Follow the briefing. "
-        "Use available AEA tools. Stay within plan skill configs.\n\n" + briefing
+        "You are on AEA patrol for an approved session. Follow the briefing.\n"
+        "Use AEA tools only (`aea_enqueue`, `aea_plan_revise`, `aea_report`, `aea_plan_get`). "
+        "Config changes MUST go through aea_enqueue (whitelist overrides) or aea_plan_revise (expand whitelist).\n"
+        "Do not use shell to change training config or project code.\n"
+        "Do not read status.md or project source — ops digest is in the briefing.\n"
+        "If any run has next=await_pi, call aea_enqueue with whitelist overrides from that parent.\n"
+        "If a knob is missing from whitelist, call aea_plan_revise to propose expanding whitelist "
+        "(subset of project contract only).\n"
+        "Enqueue does NOT require an idle GPU — queue now; launch waits for a free card.\n"
+        "Do not invoke aea_run_tick with pi=true from inside this patrol.\n\n"
+        + briefing
     )
-    import subprocess
-
+    patrol_ts = time.time()
+    sessions_before = snapshot_session_files(store.root / "sessions")
     try:
         proc = subprocess.run(
             cmd,
@@ -200,16 +305,25 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
             text=True,
             capture_output=True,
             timeout=timeout,
-            cwd=str(store.root),
-            env={
-                **os.environ,
-                "no_proxy": os.environ.get("no_proxy", "127.0.0.1,localhost"),
-            },
+            cwd=str(boundary or store.root),
+            env=patrol_env,
         )
         out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         archive_text(store, f"patrol_result_{int(time.time())}.txt", out)
-        append_event(store, role="assistant", content=out, event_type="pi_patrol")
-        return {"status": "ran", "exit_code": proc.returncode, "chars": len(out)}
+        append_event(
+            store,
+            role="assistant",
+            content=out[:4000] + ("…" if len(out) > 4000 else ""),
+            event_type="pi_patrol",
+            meta={"chars": len(out), "truncated": len(out) > 4000},
+        )
+        token_usage = ingest_patrol_sessions(store, sessions_before, patrol_ts=patrol_ts)
+        return {
+            "status": "ran",
+            "exit_code": proc.returncode,
+            "chars": len(out),
+            "token_usage": token_usage,
+        }
     except subprocess.TimeoutExpired:
         append_event(store, role="system", content="pi patrol timeout", event_type="pi_timeout")
         return {"status": "timeout"}

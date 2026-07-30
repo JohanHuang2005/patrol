@@ -1,8 +1,13 @@
 # AEA Experiment Project Contract (v1)
 
-任何实验项目只要满足本契约，即可被 `auto-experiment-agentic` 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**不依赖 GTT。**
+任何实验项目只要满足本契约，即可被 `auto-experiment-agentic` 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**唯一支持的适配器：`generic`。**
 
-GTT 是可选适配器（`adapter: gtt`），内部仍走 managed registry；通用路径用 `adapter: generic`。
+## 术语
+
+| 用户概念 | AEA 实现 |
+|----------|----------|
+| 监督任务 | 一个 `session` → `records/<session_id>/` |
+| 内部运行规格 | `campaign.from_plan.yaml`（approve 后自动生成，勿手改） |
 
 ## 最小目录
 
@@ -18,7 +23,7 @@ GTT 是可选适配器（`adapter: gtt`），内部仍走 managed registry；通
       train.log             # 推荐：stdout/stderr
       status.json           # 可选：{"status":"running|done|failed","pid":123}
       result_summary.json   # 可选：{"best": <float>, "final": <float>}
-  reports/                  # 可选：若不设则用 campaign.report.dir
+  reports/                  # 可选：若不设则用 session 目录
 ```
 
 ## `aea.project.yaml`
@@ -57,7 +62,7 @@ fail_markers:
 {"step": 20, "score": 0.55}
 ```
 
-- 必须能解析出 `primary_metric` 对应的数值字段（默认字段名与 `aea.project.yaml` / campaign `objective.primary_metric` 一致）。
+- 必须能解析出 `primary_metric` 对应的数值字段。
 - `step` 可选但推荐。
 
 ## `run_manifest.json`（adapter 写入）
@@ -85,53 +90,54 @@ fail_markers:
 
 若缺失，AEA 根据 `train.log` 的 done/fail markers、metrics 更新时间、以及 pid 存活推断。
 
-## GTT sidecar 对照（`adapter: gtt`）
+## 内部 spec 如何指向项目
 
-GTT managed run **不写** `status.json`，而写 `run_state.json`：
-
-```json
-{"status": "running|completed|failed|aborted", "pid": 123, "tmux_session": "aea_..."}
-```
-
-| GTT `run_state.status` | AEA 语义 |
-|------------------------|----------|
-| `completed` | done |
-| `failed` / `aborted` | failed |
-| `running` | running |
-
-启动交接：GTT CLI 支持 `--prepare-only`（立刻打印 `run_dir`）与 `--from-run-dir`（对已 prepare 目录执行）。AEA `GttAdapter` 用这两步保证 **训练开始前** 就把路径写入 campaign state。
-
-## Campaign 如何指向项目
+监督任务 approve 后，AEA 在 `records/<session_id>/campaign.from_plan.yaml` 写入：
 
 ```yaml
-name: my_campaign
+name: session_<session_id>
 adapter: generic
-project_root: /path/to/experiment-project   # 含 aea.project.yaml
+project_root: examples/toy_project
 mode: explore
-gpus: [0, 1]
+gpus: []
 objective:
-  primary_metric: score      # 应与项目一致
+  primary_metric: score
   higher_is_better: true
 explore:
   whitelist: [lr, width]     # 必须 ⊆ 项目 whitelist
 seed_queue:
   - slug: baseline
-    variant: v0
+    variant: default
     seed: 0
-    overrides: [lr=0.01, width=8]
+    overrides: []
 ```
 
-## 适配器选择
+## 动作边界与 guardrails
 
-| `adapter` | 适用 |
-|-----------|------|
-| `generic` | 满足本契约的任意项目（默认推荐） |
-| `gtt` | GTTWorkspace managed registry 专用 |
+- **唯一配置通道**：`aea enqueue --override key=value`（运行期）或 `aea plan revise`（扩展 whitelist，仅限 `project_whitelist_full` 子集，自动生效并审计）。
+- 不允许通过 shell/改代码绕过 whitelist 改超参。
+- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`AEA_PROJECT_ROOT`）。
+- 新 run = 新目录 + 新进程；不在训练中 kill+relaunch。
+- **launch 必须带回 `run_dir`**，否则无法监测指标。
+- attach + explore 时须非空 `seed_queue` 或 `explore_template`。
 
-## 动作边界（所有适配器）
+## 恢复与 attach
 
-- 只允许改 `whitelist` 内配置（写入 `overrides.txt` / Hydra overrides）
-- 不改代码、不擅自 git commit
-- 新 run = 新目录 + 新进程；不在训练中 kill+relaunch
-- **ok 的 launch 必须带回 `run_dir`**，否则无法监测指标
-- attach + explore 时须配置 `explore_template` 或非空 `seed_queue`
+```bash
+aea run resume --session <id>
+aea attach --session <id> --run-dir /path/to/runs/<run_id>
+```
+
+---
+
+## 附录：GTT 适配器（已移除）
+
+历史版本支持 `adapter: gtt`（GTTWorkspace managed registry）。当前版本 **仅支持 `generic`**；若 campaign yaml 指定 `adapter: gtt` 将报错。迁移：为项目添加 `aea.project.yaml` + `metrics.jsonl` 契约，使用 NL session 路径。
+
+GTT `run_state.json` 与 `status.json` 语义对照（只读兼容 monitor）：
+
+| GTT status | AEA 语义 |
+|------------|----------|
+| `completed` | done |
+| `failed` / `aborted` | failed |
+| `running` | running |

@@ -1,0 +1,54 @@
+"""Tests for GPU idle heuristics (no nvidia-smi required)."""
+
+from __future__ import annotations
+
+import os
+
+from aea.gpu import GpuInfo, idle_mem_threshold_mb, idle_util_threshold_pct, pick_idle_gpu
+
+
+def test_idle_low_util_high_free():
+    g = GpuInfo(index=0, name="test", mem_total_mb=81920, mem_used_mb=549, util_pct=10, processes=1)
+    assert g.is_idle is True
+
+
+def test_idle_no_procs_modest_mem():
+    g = GpuInfo(index=1, name="test", mem_total_mb=81920, mem_used_mb=1200, util_pct=3, processes=0)
+    assert g.is_idle is True
+
+
+def test_busy_high_util():
+    g = GpuInfo(index=2, name="test", mem_total_mb=81920, mem_used_mb=76446, util_pct=99, processes=2)
+    assert g.is_idle is False
+
+
+def test_busy_low_free_high_util():
+    g = GpuInfo(index=3, name="test", mem_total_mb=81920, mem_used_mb=80000, util_pct=50, processes=1)
+    assert g.is_idle is False
+
+
+def test_env_thresholds(monkeypatch):
+    monkeypatch.setenv("AEA_GPU_IDLE_MEM_MB", "500")
+    monkeypatch.setenv("AEA_GPU_IDLE_UTIL", "5")
+    monkeypatch.setenv("AEA_GPU_IDLE_MIN_FREE_MB", "70000")
+    assert idle_mem_threshold_mb() == 500
+    assert idle_util_threshold_pct() == 5
+    g = GpuInfo(index=0, name="t", mem_total_mb=81920, mem_used_mb=549, util_pct=50, processes=1)
+    assert g.is_idle is False
+
+
+def test_pick_idle_gpu_mock(monkeypatch):
+    g0 = GpuInfo(index=0, name="a", mem_total_mb=81920, mem_used_mb=100, util_pct=0, processes=0)
+    g1 = GpuInfo(index=1, name="b", mem_total_mb=81920, mem_used_mb=80000, util_pct=95, processes=2)
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0, g1])
+    assert pick_idle_gpu([0, 1]) == 0
+    assert pick_idle_gpu([1]) is None
+
+
+def test_dry_launch_nl_parsing():
+    from aea.skills.experiment.skill import _propose_dry_launch
+
+    assert _propose_dry_launch("监督 toy，干跑")[0] is True
+    assert _propose_dry_launch("dry_launch true")[0] is True
+    assert _propose_dry_launch("dry run experiment")[0] is True
+    assert _propose_dry_launch("正常训练")[0] is False

@@ -1,16 +1,27 @@
 ---
 name: aea-ops
-description: AEA NL session tools for Pi — plan, approve, run, report.
+description: AEA NL session tools for Pi — plan, approve, run, enqueue, report.
 ---
 
 # AEA ops (Pi)
 
-Supported tools only:
+Supported tools:
 
 - `aea_plan_start` / `aea_plan_revise` / `aea_plan_approve` / `aea_plan_get`
-- `aea_run_tick` / `aea_report` / `aea_skills`
+- `aea_run_tick` / `aea_enqueue` / `aea_report` / `aea_skills`
 
 Flow: draft plan → **show human the whitelist/objective/seed** → approve → tick/daemon.
+
+One **supervision task** = one session under `records/<session_id>/`.
+
+## Explore / patrol
+
+- When `next=await_pi`, call `aea_enqueue` with whitelist overrides from that parent.
+- **Config changes MUST use `aea_enqueue` or `aea_plan_revise`** — never shell-edit training configs.
+- If a knob is missing from whitelist, call `aea_plan_revise` to expand (auto if ⊆ project contract).
+- **Enqueue does not need an idle GPU.** Queue first; engine launches when a card is free.
+- Multiple distinct override sets from the same parent are allowed.
+- Do not call `aea_run_tick` with `pi=true` from inside a Pi patrol (recursion).
 
 GPU: empty `gpus` means any idle card (not pinned). Only set `gpus=[…]` to restrict.
 

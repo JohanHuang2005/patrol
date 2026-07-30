@@ -35,7 +35,8 @@ class Engine:
             return GenericAdapter(spec)
         if spec.adapter == "gtt":
             raise ValueError(
-                "adapter=gtt removed from the supported path; use generic + aea.project.yaml"
+                "adapter=gtt removed; use generic + aea.project.yaml "
+                "(see docs/CONTRACT.md appendix)"
             )
         raise ValueError(f"unknown adapter: {spec.adapter} (use generic)")
 
@@ -91,7 +92,9 @@ class Engine:
                 break
             gpu = pick_idle_gpu(self.spec.gpus, reserved=reserved)
             if gpu is None:
-                notes.append("no idle GPU in allowlist")
+                notes.append(
+                    "no idle GPU in allowlist — launch waits; enqueue is still allowed (await_pi)"
+                )
                 break
             rec = pop_next_queued(state)
             if rec is None:

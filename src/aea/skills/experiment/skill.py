@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from aea.defaults import DEFAULT_CAMPAIGN_BUDGETS, propose_campaign_budgets
 from aea.session import SessionStore, SkillRef
 from aea.skills.base import SkillInfo, ToolSpec, TriggerEvent
 
@@ -57,6 +58,8 @@ class ExperimentSkill:
         whitelist, wl_reason = _propose_whitelist(nl, project_whitelist)
         seed, seed_reason = _propose_seed(nl, contract)
         gpus, gpu_reason = _propose_gpus(nl)
+        dry_launch, dry_reason = _propose_dry_launch(nl)
+        budgets = propose_campaign_budgets(nl)
 
         return {
             "project_root": project_root,
@@ -69,12 +72,18 @@ class ExperimentSkill:
             "whitelist": whitelist,
             "project_whitelist_full": project_whitelist,
             "seed": seed,
-            "dry_launch": False,
+            "dry_launch": dry_launch,
+            "budgets": budgets,
             "proposal_notes": {
                 "objective": metric_reason,
                 "whitelist": wl_reason,
                 "seed": seed_reason,
                 "gpus": gpu_reason,
+                "dry_launch": dry_reason,
+                "budgets": (
+                    f"max_runs={budgets['max_runs']} max_llm_calls={budgets['max_llm_calls']} "
+                    f"max_wall_hours={budgets['max_wall_hours']}"
+                ),
                 "review_hint": (
                     "请人确认：目标指标、可调参数白名单、初始 seed。"
                     "gpus 为空表示可用全部空闲 GPU（不固定卡）；若需限制再改 gpus 列表。"
@@ -101,29 +110,20 @@ class ExperimentSkill:
         return errs
 
     def briefing(self, store: SessionStore, ref: SkillRef) -> str:
-        cfg = ref.config
-        notes = cfg.get("proposal_notes") or {}
-        lines = [
-            "### Experiment-skill (approved plan config)",
-            f"- project_root: `{cfg.get('project_root')}`",
-            f"- objective: `{json.dumps(cfg.get('objective') or {}, ensure_ascii=False)}`",
-            f"- gpus: `{cfg.get('gpus') or 'all (any idle)'}`",
-            f"- whitelist: `{cfg.get('whitelist')}`",
-            f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
-            "- Explore: config-only via enqueue; new attempt = new run_dir; do not kill mid-train.",
-        ]
-        if notes:
-            lines.append(f"- proposal_notes: `{json.dumps(notes, ensure_ascii=False)}`")
-        status = store.dir / "status.md"
-        if status.exists():
-            head = "\n".join(status.read_text(encoding="utf-8").splitlines()[:30])
-            lines += ["", "#### status.md (head)", "```", head, "```"]
-        return "\n".join(lines)
+        from aea.briefing_digest import format_experiment_briefing_block
+
+        meta = store.load_meta()
+        approved = bool(meta and meta.status in ("approved", "running", "stopped"))
+        return format_experiment_briefing_block(store, ref, approved=approved)
 
     def tools(self) -> list[ToolSpec]:
         return [
             ToolSpec("aea_run_tick", "Session wakeup / ops tick for this experiment plan."),
-            ToolSpec("aea_enqueue", "Enqueue whitelist overrides from a parent run (session-scoped)."),
+            ToolSpec(
+                "aea_enqueue",
+                "Enqueue whitelist overrides from a parent run. Does not need an idle GPU; "
+                "queued runs launch later. Use when next=await_pi.",
+            ),
             ToolSpec("aea_report", "Generate session report."),
         ]
 
@@ -148,7 +148,7 @@ class ExperimentSkill:
             dry = bool(cfg.get("dry_launch"))
             path = engine.tick(dry_launch=dry, sync=False)
             actions.append({"type": "tick", "status_path": str(path), "dry_launch": dry})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             actions.append({"type": "tick_error", "error": str(exc)})
         return actions
 
@@ -168,8 +168,10 @@ class ExperimentSkill:
                     events.append(TriggerEvent("failed", rec.run_id, severity="warning"))
                 elif rec.status == "stalled":
                     events.append(TriggerEvent("stalled", rec.run_id, severity="critical"))
-        except Exception:
-            pass
+        except (json.JSONDecodeError, OSError, KeyError, TypeError, ValueError) as exc:
+            events.append(
+                TriggerEvent("state_read_error", str(exc)[:200], severity="warning")
+            )
         return events
 
     def report_section(self, store: SessionStore, ref: SkillRef) -> str:
@@ -207,7 +209,7 @@ def _load_contract(root_path: Path | None) -> dict[str, Any]:
 
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         return raw if isinstance(raw, dict) else {}
-    except Exception:
+    except (OSError, yaml.YAMLError, TypeError):
         return {}
 
 
@@ -298,6 +300,17 @@ def _propose_seed(nl: str, contract: dict[str, Any]) -> tuple[dict[str, Any], st
     return seed, "baseline seed=0 with empty overrides (edit before approve if needed)"
 
 
+def _propose_dry_launch(nl: str) -> tuple[bool, str]:
+    text = nl.lower()
+    if re.search(r"dry[_\s-]?launch\s*(true|1|yes|on)", text):
+        return True, "NL requested dry_launch=true (no real GPU)"
+    if re.search(r"\b(干跑|dry\s*run)\b", nl, re.I):
+        return True, "NL requested dry run / 干跑"
+    if re.search(r"dry[_\s-]?launch\s*(false|0|no|off)", text):
+        return False, "NL explicitly disabled dry_launch"
+    return False, "default dry_launch=false (real launch when GPU idle)"
+
+
 def _propose_gpus(nl: str) -> tuple[list[int], str]:
     m = re.search(r"gpu[s]?\s*[:=]?\s*\[([0-9,\s]+)\]", nl.lower())
     if m:
@@ -341,9 +354,13 @@ def _ensure_plan_campaign(store: SessionStore, cfg: dict[str, Any]) -> str:
         "mode": "explore",
         "gpus": list(cfg.get("gpus") or []),
         "budgets": {
-            "max_runs": int((cfg.get("budgets") or {}).get("max_runs", 12)),
-            "max_llm_calls": int((cfg.get("budgets") or {}).get("max_llm_calls", 16)),
-            "max_wall_hours": float((cfg.get("budgets") or {}).get("max_wall_hours", 48)),
+            "max_runs": int((cfg.get("budgets") or {}).get("max_runs", DEFAULT_CAMPAIGN_BUDGETS["max_runs"])),
+            "max_llm_calls": int(
+                (cfg.get("budgets") or {}).get("max_llm_calls", DEFAULT_CAMPAIGN_BUDGETS["max_llm_calls"])
+            ),
+            "max_wall_hours": float(
+                (cfg.get("budgets") or {}).get("max_wall_hours", DEFAULT_CAMPAIGN_BUDGETS["max_wall_hours"])
+            ),
         },
         "objective": {
             "primary_metric": obj.get("primary_metric") or "score",

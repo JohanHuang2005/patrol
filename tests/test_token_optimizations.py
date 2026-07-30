@@ -1,0 +1,196 @@
+"""Tests for token optimization helpers (briefing digest, summaries, token usage)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from aea.briefing_digest import experiment_status_digest, format_experiment_briefing_block
+from aea.plan import plan_get_for_cli
+from aea.runtime import build_briefing, summarize_tick_result
+from aea.session import SessionMeta, SessionStore, SkillRef
+from aea.token_usage import record_patrol_usage
+from aea.tool_summary import summarize_plan, summarize_tick
+
+
+def _minimal_store(tmp_path: Path) -> SessionStore:
+    root = tmp_path
+    (root / "scripts").mkdir()
+    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / ".pi").mkdir()
+    store = SessionStore.create(root, title_hint="token-opt-test")
+    meta = SessionMeta(session_id=store.session_id, status="running", created_at=1.0, updated_at=1.0)
+    store.save_meta(meta)
+    from aea.session import Plan
+
+    plan = Plan(
+        goal="test goal",
+        success_criteria="test criteria",
+        skills=[
+            SkillRef(
+                name="experiment",
+                config={
+                    "project_root": "examples/toy",
+                    "objective": {"primary_metric": "score", "higher_is_better": True},
+                    "whitelist": ["lr"],
+                    "gpus": [0],
+                    "seed": {"slug": "baseline", "variant": "default", "seed": 0},
+                    "proposal_notes": {"review_hint": "should be hidden when approved"},
+                },
+            )
+        ],
+    )
+    store.save_plan(plan)
+    store.state_path.write_text(
+        json.dumps(
+            {
+                "name": "test",
+                "started_at": 1.0,
+                "llm_calls": 0,
+                "launched_runs": 1,
+                "stopped": False,
+                "stopped_reason": None,
+                "queue_order": [],
+                "frozen_budgets": None,
+                "runs": {
+                    "run_a": {
+                        "run_id": "run_a",
+                        "status": "done",
+                        "label": "a",
+                        "run_dir": None,
+                        "gpu": 0,
+                        "tmux_session": None,
+                        "pid": None,
+                        "launch": None,
+                        "metric": {
+                            "step": 1,
+                            "primary": 0.9,
+                            "best": 0.9,
+                            "final": 0.89,
+                            "updated_at": 2.0,
+                            "source": "x",
+                            "extras": {},
+                        },
+                        "trend": "flat",
+                        "next_action": "await_pi",
+                        "last_metric_at": 2.0,
+                        "created_at": 1.0,
+                        "updated_at": 2.0,
+                        "terminal_reason": None,
+                        "explored_from": None,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    return store
+
+
+def test_briefing_omits_proposal_notes_when_approved(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    ref = store.load_plan().skills[0]
+    block = format_experiment_briefing_block(store, ref, approved=True)
+    assert "proposal_notes" not in block
+    assert "Ops digest" in block
+    assert "await_pi" in block
+    assert "status.md (head)" not in block
+
+
+def test_briefing_includes_proposal_notes_when_drafting(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    meta = store.load_meta()
+    meta.status = "drafting"
+    store.save_meta(meta)
+    ref = store.load_plan().skills[0]
+    block = format_experiment_briefing_block(store, ref, approved=False)
+    assert "proposal_notes" in block
+
+
+def test_build_briefing_does_not_inline_status_md(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    status = store.dir / "status.md"
+    status.write_text("# Campaign Status\n" + ("filler line\n" * 80), encoding="utf-8")
+    briefing = build_briefing(store)
+    assert "status.md (head)" not in briefing
+    assert "Ops digest" in briefing
+    assert "filler line" not in briefing
+
+
+def test_plan_and_tick_summaries():
+    full_plan = {
+        "session_id": "s1",
+        "dir": "/tmp/s1",
+        "meta": {"status": "running"},
+        "plan": {"goal": "g", "skills": [{"name": "experiment", "config": {"whitelist": ["lr"]}}]},
+        "plan_md": "# long md",
+        "available_skills": [],
+    }
+    summary = summarize_plan(full_plan, full=False)
+    assert summary["session_id"] == "s1"
+    assert "available_skills" not in summary
+    assert summarize_plan(full_plan, full=True) == full_plan
+
+    tick = {
+        "session_id": "s1",
+        "wakeups": 3,
+        "actions": [{"type": "launch", "run_id": "r1"}],
+        "triggers": [{"name": "run_finished"}],
+        "pi": {"status": "ran", "token_usage": {"total": 1200}},
+        "briefing_path": "/tmp/b.md",
+        "status": "running",
+    }
+    slim = summarize_tick(tick, full=False)
+    assert slim["actions_count"] == 1
+    assert slim["pi_token_total"] == 1200
+    assert summarize_tick_result(tick, full=False)["action_types"] == ["launch"]
+
+
+def test_plan_get_for_cli_summary(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    slim = plan_get_for_cli(store, full=False)
+    assert slim["goal"] == "test goal"
+    assert "available_skills" not in slim
+
+
+def test_ensure_token_usage_summary_without_patrol(tmp_path: Path):
+    from aea.token_usage import ensure_token_usage_summary
+
+    store = _minimal_store(tmp_path)
+    path = ensure_token_usage_summary(store)
+    assert path.exists()
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    assert summary["totals"]["total"] == 0
+    assert summary["session_id"] == store.session_id
+
+
+def test_token_usage_record_and_dedupe(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    rows = [
+        {
+            "ts": "2026-07-30T01:00:00.000Z",
+            "model": "localllm-big",
+            "provider": "local-llm",
+            "input": 100,
+            "output": 20,
+            "cache_read": 0,
+            "cache_write": 0,
+            "total": 120,
+            "session_file": "/tmp/s.jsonl",
+        }
+    ]
+    first = record_patrol_usage(store, rows, patrol_ts=1000.0)
+    second = record_patrol_usage(store, rows, patrol_ts=1001.0)
+    assert first["new_api_calls"] == 1
+    assert second["new_api_calls"] == 0
+    summary = json.loads((store.dir / "token_usage_summary.json").read_text(encoding="utf-8"))
+    assert summary["totals"]["total"] == 120
+    assert summary["totals"]["api_calls"] == 1
+
+
+def test_experiment_status_digest(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    ref = store.load_plan().skills[0]
+    digest = experiment_status_digest(store, ref)
+    assert digest["await_pi"][0]["run_id"] == "run_a"
+    assert digest["best_run"]["best"] == 0.9

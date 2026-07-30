@@ -7,9 +7,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from aea.plan import plan_approve, plan_get, plan_revise, plan_start
+from aea.plan import plan_approve, plan_get, plan_get_for_cli, plan_revise, plan_start
 from aea.report_final import generate_report
-from aea.runtime import run_session_daemon, run_session_tick, stop_session_daemon
+from aea.runtime import (
+    resume_session_daemon,
+    run_session_daemon,
+    run_session_tick,
+    stop_session_daemon,
+    summarize_tick_result,
+)
 from aea.schedule import set_interval
 from aea.session import SessionStore
 from aea.skills import list_skills
@@ -50,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pg = plan_sub.add_parser("get", help="Show plan/session")
     pg.add_argument("--session", required=True)
+    pg.add_argument("--full", action="store_true", help="Return complete plan JSON and plan_md")
 
     sub.add_parser("skills", help="List available skills")
 
@@ -63,9 +70,33 @@ def build_parser() -> argparse.ArgumentParser:
     rt = run_sub.add_parser("tick", help="Single wakeup tick")
     rt.add_argument("--session", required=True)
     rt.add_argument("--pi", action="store_true")
+    rt.add_argument("--full", action="store_true", help="Return complete tick payload")
 
     rst = run_sub.add_parser("stop", help="Stop session daemon")
     rst.add_argument("--session", required=True)
+
+    rr = run_sub.add_parser("resume", help="Resume a stopped or interrupted supervision task")
+    rr.add_argument("--session", required=True)
+    rr.add_argument("--foreground", action="store_true")
+    rr.add_argument("--no-pi", action="store_true")
+
+    enq = sub.add_parser("enqueue", help="Enqueue whitelist overrides from a parent run")
+    enq.add_argument("--session", required=True)
+    enq.add_argument("--from-run", required=True, help="Parent run_id (often status next=await_pi)")
+    enq.add_argument(
+        "--override",
+        action="append",
+        default=[],
+        dest="overrides",
+        help="Whitelist override key=value (repeatable)",
+    )
+    enq.add_argument("--hypothesis", default="", help="Short reason for this explore step")
+
+    att = sub.add_parser("attach", help="Attach an existing run directory to a session")
+    att.add_argument("--session", required=True)
+    att.add_argument("--run-dir", required=True)
+    att.add_argument("--gpu", type=int, default=None)
+    att.add_argument("--label", default=None)
 
     sched = sub.add_parser("schedule", help="Adjust session schedule")
     sched.add_argument("--session", required=True)
@@ -75,6 +106,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     rep = sub.add_parser("report", help="Generate final md/txt (+ optional canvas)")
     rep.add_argument("--session", required=True)
+
+    tok = sub.add_parser("token", help="Token usage tracking")
+    tok_sub = tok.add_subparsers(dest="token_cmd", required=True)
+    tok_sync = tok_sub.add_parser("sync", help="Backfill token usage from Pi session logs")
+    tok_sync.add_argument("--session", required=True)
 
     sess = sub.add_parser("session", help="Session status")
     sess.add_argument("--session", required=True)
@@ -122,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Next: `aea run tick --session ...` or `aea run start --session ... --foreground`")
             return 0
         if args.plan_cmd == "get":
-            print(json.dumps(plan_get(store), ensure_ascii=False, indent=2))
+            print(json.dumps(plan_get_for_cli(store, full=bool(args.full)), ensure_ascii=False, indent=2))
             return 0
         return 1
 
@@ -130,10 +166,18 @@ def main(argv: list[str] | None = None) -> int:
         store = _open_session(root, args.session)
         if args.run_cmd == "tick":
             result = run_session_tick(store, invoke_pi=bool(args.pi))
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            print(json.dumps(summarize_tick_result(result, full=bool(args.full)), ensure_ascii=False, indent=2))
             return 0
         if args.run_cmd == "stop":
             print(stop_session_daemon(store))
+            return 0
+        if args.run_cmd == "resume":
+            out = resume_session_daemon(
+                store,
+                invoke_pi=not bool(args.no_pi),
+                foreground=bool(args.foreground),
+            )
+            print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0
         if args.run_cmd == "start":
             invoke_pi = not bool(args.no_pi)
@@ -165,6 +209,80 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return 1
 
+    if args.cmd == "enqueue":
+        from aea.session_engine import engine_for_session
+
+        store = _open_session(root, args.session)
+        overrides = list(args.overrides or [])
+        if not overrides:
+            print("error: provide at least one --override key=value", file=sys.stderr)
+            return 2
+        engine = engine_for_session(store)
+        child = engine.enqueue(
+            from_run_id=args.from_run,
+            overrides=overrides,
+            hypothesis=str(args.hypothesis or ""),
+        )
+        if child is None:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "session": store.session_id,
+                        "from_run": args.from_run,
+                        "overrides": overrides,
+                        "hint": "check decisions.jsonl for skip/reject reason",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "session": store.session_id,
+                    "from_run": args.from_run,
+                    "child_run_id": child.run_id,
+                    "status": child.status,
+                    "overrides": overrides,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.cmd == "attach":
+        from aea.queue import attach_existing
+        from aea.session_engine import engine_for_session
+
+        store = _open_session(root, args.session)
+        engine = engine_for_session(store)
+        state = engine.load_or_init()
+        rec = attach_existing(
+            state,
+            run_dir=Path(args.run_dir),
+            label=args.label,
+            gpu=args.gpu,
+        )
+        engine.store.save(state)
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "session": store.session_id,
+                    "run_id": rec.run_id,
+                    "run_dir": rec.run_dir,
+                    "status": rec.status,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
     if args.cmd == "schedule":
         store = _open_session(root, args.session)
         sch = set_interval(
@@ -175,6 +293,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(sch.to_dict(), ensure_ascii=False, indent=2))
         return 0
+
+    if args.cmd == "token":
+        from aea.token_usage import sync_session_token_usage
+
+        store = _open_session(root, args.session)
+        if args.token_cmd == "sync":
+            out = sync_session_token_usage(store)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        return 1
 
     if args.cmd == "report":
         store = _open_session(root, args.session)

@@ -104,9 +104,10 @@ def write_tick_artifacts(
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # Workflow-guide-aligned structured layer (campaign-level, not GTT run-level)
+    session_id = spec.name.removeprefix("session_") if spec.name.startswith("session_") else spec.name
     experiment_summary = {
         "schema": "aea_experiment_summary_v1",
-        "aligned_with": "docs/experiment-workflow-guide.html §2.5 structured report layer",
+        "session_id": session_id,
         "campaign": spec.name,
         "mode": spec.mode,
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -153,7 +154,7 @@ def render_status_md(
     token_summary: dict[str, Any] | None = None,
 ) -> str:
     lines: list[str] = []
-    lines.append(f"# Campaign Status — `{spec.name}`")
+    lines.append(f"# 监督任务 Status — `{spec.name}`")
     lines.append("")
     lines.append(f"- Updated: `{time.strftime('%Y-%m-%d %H:%M:%S')}`")
     lines.append(f"- Mode: `{spec.mode}`")
@@ -170,7 +171,7 @@ def render_status_md(
         f"- Budget lock: `max_runs={budgets.max_runs}` "
         f"`max_llm_calls={budgets.max_llm_calls}` "
         f"`max_wall_hours={budgets.max_wall_hours}` "
-        "(human-owned; campaign YAML edits by agent are ignored)"
+        "(human-owned; internal spec edits by agent are ignored)"
     )
     if token_summary and isinstance(token_summary.get("totals"), dict):
         t = token_summary["totals"]

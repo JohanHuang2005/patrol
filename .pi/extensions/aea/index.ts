@@ -63,17 +63,103 @@ function okText(title: string, body: string) {
   };
 }
 
+function tryParseJson(text: string): unknown | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+    return null;
+  }
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+function formatToolBody(res: { code: number; stdout: string; stderr: string }, maxChars = 6000) {
+  const raw = (res.stdout + (res.stderr ? `\n${res.stderr}` : "")).trim();
+  if (raw.length <= maxChars) {
+    return raw;
+  }
+  return raw.slice(0, maxChars) + `\n… [truncated ${raw.length - maxChars} chars]`;
+}
+
+function patrolBoundaryRoot(): string | null {
+  const root = process.env.AEA_PROJECT_ROOT;
+  return root && root.trim() ? path.resolve(root.trim()) : null;
+}
+
+function isPatrolMode(): boolean {
+  return process.env.AEA_PATROL === "1";
+}
+
+function pathWithinBoundary(absPath: string, boundary: string): boolean {
+  const rel = path.relative(boundary, absPath);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+const PATROL_TOOLS = ["aea_enqueue", "aea_plan_revise", "aea_report", "aea_plan_get"];
+
 export default function aeaExtension(pi: ExtensionAPI) {
   const AEA_PROMPT =
     "\n\n# AEA\n" +
     "Only the NL session path: `aea_plan_start` → show plan to the human → " +
-    "`aea_plan_revise` / `aea_plan_approve` → `aea_run_tick` / daemon.\n" +
+    "`aea_plan_revise` / `aea_plan_approve` → daemon / `aea_run_tick`.\n" +
     "Skills (experiment/upload) draft configs (whitelist, objective, …) into the plan for human review.\n" +
-    "Legacy `campaigns/*.yaml` / `aea tick --campaign` are removed.\n";
+    "One **supervision task** = one session under `records/<session_id>/`.\n" +
+    "Legacy `campaigns/*.yaml` / `aea tick --campaign` are removed.\n" +
+    "\n## Patrol / explore rules (critical)\n" +
+    "- When a run shows `next=await_pi`, call `aea_enqueue` with whitelist `override`s from that parent.\n" +
+    "- Config changes MUST use `aea_enqueue` or `aea_plan_revise` (whitelist expansion); never shell-edit configs.\n" +
+    "- **Enqueue does NOT need an idle GPU.** Queue the run now; the engine launches later when a card is free.\n" +
+    "- Do not wait/idle just because status notes say `no idle GPU in allowlist`.\n" +
+    "- You may enqueue multiple distinct override sets from the same parent (different knobs).\n" +
+    "- Prefer `aea_enqueue` over shell hacks. Do not call `aea_run_tick` with `pi=true` from inside patrol (avoids recursion).\n";
+
+  const PATROL_PROMPT =
+    "\n\n## Patrol mode (AEA_PATROL=1)\n" +
+    "- Only use: aea_enqueue, aea_plan_revise, aea_report, aea_plan_get.\n" +
+    "- Do not use bash/write/edit to change experiment config; whitelist is the only config channel.\n" +
+    "- File access is limited to AEA_PROJECT_ROOT when set.\n";
 
   pi.on("before_agent_start", async (event) => ({
-    systemPrompt: event.systemPrompt + AEA_PROMPT,
+    systemPrompt: event.systemPrompt + AEA_PROMPT + (isPatrolMode() ? PATROL_PROMPT : ""),
   }));
+
+  pi.on("session_start", async () => {
+    if (isPatrolMode() && typeof pi.setActiveTools === "function") {
+      pi.setActiveTools(PATROL_TOOLS);
+    }
+  });
+
+  // Patrol path sandbox: block read outside project root when boundary is set.
+  if (isPatrolMode()) {
+    const boundary = patrolBoundaryRoot();
+    if (boundary) {
+      pi.registerTool({
+        name: "read",
+        label: "read (AEA patrol sandbox)",
+        description: "Read files under the experiment project root only (patrol mode).",
+        parameters: Type.Object({
+          path: Type.String(),
+        }),
+        async execute(_id, params, _signal, _onUpdate, ctx) {
+          const abs = path.resolve(ctx.cwd, params.path);
+          if (!pathWithinBoundary(abs, boundary)) {
+            return okText(
+              "read blocked",
+              `Access denied: "${params.path}" is outside AEA_PROJECT_ROOT (${boundary}).`,
+            );
+          }
+          try {
+            const text = fs.readFileSync(abs, "utf-8");
+            return okText("read", text.slice(0, 8000));
+          } catch (err) {
+            return okText("read error", String(err));
+          }
+        },
+      });
+    }
+  }
 
   pi.registerTool({
     name: "aea_skills",
@@ -135,27 +221,73 @@ export default function aeaExtension(pi: ExtensionAPI) {
   pi.registerTool({
     name: "aea_plan_get",
     label: "AEA Plan Get",
-    description: "Show session plan JSON.",
-    parameters: Type.Object({ session: Type.String() }),
+    description: "Show session plan summary (compact by default).",
+    parameters: Type.Object({
+      session: Type.String(),
+      full: Type.Optional(Type.Boolean({ description: "Return complete plan JSON and plan_md" })),
+    }),
     async execute(_id, params) {
-      const res = await aea(["plan", "get", "--session", params.session], 30_000);
-      return okText("aea_plan_get", (res.stdout + "\n" + res.stderr).trim());
+      const args = ["plan", "get", "--session", params.session];
+      if (params.full) args.push("--full");
+      const res = await aea(args, 30_000);
+      return okText("aea_plan_get", formatToolBody(res));
     },
   });
 
   pi.registerTool({
     name: "aea_run_tick",
     label: "AEA Run Tick",
-    description: "One wakeup for an approved session.",
+    description: "One wakeup for an approved session (compact summary by default).",
     parameters: Type.Object({
       session: Type.String(),
       pi: Type.Optional(Type.Boolean()),
+      full: Type.Optional(Type.Boolean({ description: "Return complete tick payload" })),
     }),
     async execute(_id, params) {
       const args = ["run", "tick", "--session", params.session];
       if (params.pi) args.push("--pi");
+      if (params.full) args.push("--full");
       const res = await aea(args, 300_000);
-      return okText("aea_run_tick", (res.stdout + "\n" + res.stderr).trim());
+      return okText("aea_run_tick", formatToolBody(res));
+    },
+  });
+
+  pi.registerTool({
+    name: "aea_enqueue",
+    label: "AEA Enqueue",
+    description:
+      "Enqueue a whitelist explore run from a parent run_id. Does NOT require an idle GPU; " +
+      "the run sits in queue until launch. Use when status shows next=await_pi.",
+    parameters: Type.Object({
+      session: Type.String(),
+      from_run: Type.String({ description: "Parent run_id" }),
+      overrides: Type.Array(Type.String(), {
+        description: "Whitelist overrides like lr=0.0001 (one or more)",
+        minItems: 1,
+      }),
+      hypothesis: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params) {
+      const args = [
+        "enqueue",
+        "--session",
+        params.session,
+        "--from-run",
+        params.from_run,
+      ];
+      for (const ov of params.overrides || []) {
+        args.push("--override", ov);
+      }
+      if (params.hypothesis) {
+        args.push("--hypothesis", params.hypothesis);
+      }
+      const res = await aea(args, 60_000);
+      const parsed = tryParseJson(res.stdout);
+      const body =
+        parsed && typeof parsed === "object"
+          ? JSON.stringify(parsed, null, 2)
+          : formatToolBody(res);
+      return okText("aea_enqueue", body);
     },
   });
 
@@ -166,7 +298,7 @@ export default function aeaExtension(pi: ExtensionAPI) {
     parameters: Type.Object({ session: Type.String() }),
     async execute(_id, params) {
       const res = await aea(["report", "--session", params.session], 60_000);
-      return okText("aea_report", (res.stdout + "\n" + res.stderr).trim());
+      return okText("aea_report", formatToolBody(res, 4000));
     },
   });
 }

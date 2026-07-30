@@ -9,8 +9,11 @@ from typing import Any
 from aea.session import Plan, SessionMeta, SessionStore, SkillRef
 from aea.skills import draft_skill_configs, get_skill, list_skills, suggest_skills
 from aea.skills.base import apply_nl_schedule_hints
+from aea.defaults import apply_nl_budget_hints, propose_campaign_budgets
 from aea.transcript import append_event
 from aea.changes import record_change
+from aea.guardrails import apply_whitelist_expansion_to_plan
+from aea.skills.experiment.skill import _ensure_plan_campaign
 
 
 def plan_start(
@@ -53,6 +56,8 @@ def plan_start(
         version=1,
     )
     apply_nl_schedule_hints(plan, text)
+    apply_nl_budget_hints(plan, text)
+    _sync_experiment_budgets(plan, text)
     # validate soft
     warnings: list[str] = []
     for ref in plan.skills:
@@ -84,31 +89,25 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         raise RuntimeError("no plan to revise")
     store.write_brief(text, append_revision=text)
     meta = store.load_meta()
-    if meta and meta.status not in ("drafting", "approved"):
-        # allow revise while drafting/approved before run; running sessions can still revise notes
-        pass
+    was_running = bool(meta and meta.status == "running")
 
     if skills:
         chosen_names = skills
     else:
-        # keep existing skills unless NL strongly suggests otherwise
         suggested = suggest_skills(text)
         if suggested and suggested[0][1] >= 0.2:
             chosen_names = [suggested[0][0]]
-            # keep previous if same family
             if prev.skills and prev.skills[0].name == chosen_names[0]:
                 chosen_names = [s.name for s in prev.skills]
         else:
             chosen_names = [s.name for s in prev.skills] or [suggest_skills(text)[0][0]]
 
     ctx: dict[str, Any] = {"aea_root": str(store.root)}
-    # seed ctx from previous configs
     for s in prev.skills:
         if s.name == "experiment" and s.config.get("project_root"):
             ctx["project_root"] = s.config["project_root"]
 
     payloads = draft_skill_configs(text, chosen_names, ctx)
-    # merge: prefer new draft but keep explicit previous keys when new is empty
     new_skills: list[SkillRef] = []
     prev_by_name = {s.name: s for s in prev.skills}
     for p in payloads:
@@ -133,13 +132,40 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         version=prev.version + 1,
     )
     apply_nl_schedule_hints(plan, text)
-    warnings: list[str] = []
+    apply_nl_budget_hints(plan, text)
+    _sync_experiment_budgets(plan, text)
+
+    whitelist_expand_errors: list[str] = []
+    if was_running:
+        for ref in plan.skills:
+            if ref.name != "experiment":
+                continue
+            prev_exp = prev_by_name.get("experiment")
+            prev_wl = list((prev_exp.config.get("whitelist") if prev_exp else []) or [])
+            new_wl = list(ref.config.get("whitelist") or [])
+            proposed = [k for k in new_wl if k not in prev_wl]
+            if proposed:
+                _, errs = apply_whitelist_expansion_to_plan(plan, proposed)
+                whitelist_expand_errors.extend(errs)
+                if not errs:
+                    record_change(
+                        store,
+                        kind="whitelist_expand",
+                        summary=f"Auto-expanded whitelist: {proposed}",
+                        payload={"added": proposed, "whitelist": ref.config.get("whitelist")},
+                    )
+                    try:
+                        _ensure_plan_campaign(store, dict(ref.config))
+                    except ValueError:
+                        pass
+
+    warnings: list[str] = list(whitelist_expand_errors)
     for ref in plan.skills:
         warnings.extend(get_skill(ref.name).validate_config(ref.config))
     if warnings:
         plan.notes = (plan.notes + f"\n\nValidation warnings (v{plan.version}):\n- " + "\n- ".join(warnings)).strip()
 
-    if meta:
+    if meta and not was_running:
         meta.status = "drafting"
         store.save_meta(meta)
     store.save_plan(plan)
@@ -210,6 +236,12 @@ def plan_get(store: SessionStore) -> dict[str, Any]:
     }
 
 
+def plan_get_for_cli(store: SessionStore, *, full: bool = False) -> dict[str, Any]:
+    from aea.tool_summary import summarize_plan
+
+    return summarize_plan(plan_get(store), full=full)
+
+
 def _default_success_criteria(text: str, skill_names: list[str]) -> str:
     if "upload" in skill_names:
         return "每次周期成功将指定文件传到目标位置并通过校验；失败可重试并缩短巡检间隔。"
@@ -221,3 +253,11 @@ def _default_success_criteria(text: str, skill_names: list[str]) -> str:
 def _selection_notes(chosen: list[tuple[str, float]]) -> str:
     parts = [f"{n} (score={sc:.2f})" for n, sc in chosen]
     return "Selected skills: " + ", ".join(parts)
+
+
+def _sync_experiment_budgets(plan: Plan, nl: str) -> None:
+    """Align experiment skill campaign budgets with session plan budgets."""
+    for ref in plan.skills:
+        if ref.name != "experiment":
+            continue
+        ref.config["budgets"] = propose_campaign_budgets(nl, wall_hours=plan.budgets.max_wall_hours)
