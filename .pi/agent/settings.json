@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "local-8012",
-  "defaultModel": "gpt-5.4-mini",
+  "defaultProvider": "local-llm",
+  "defaultModel": "localllm-big",
   "defaultThinkingLevel": "off",
   "enableInstallTelemetry": false,
   "quietStartup": false,
@@ -18,8 +18,6 @@
   },
   "enabledModels": [
     "gpt-5.4-mini",
-    "gpt-5.4-qwen-a800",
-    "qwen-a800-big",
     "localllm-big"
   ],
   "packages": [

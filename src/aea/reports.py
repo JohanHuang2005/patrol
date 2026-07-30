@@ -7,7 +7,7 @@ from typing import Any
 
 from aea.budgets import effective_budgets
 from aea.campaign import CampaignSpec
-from aea.gpu import GpuInfo, query_gpus
+from aea.gpu import GpuInfo, query_gpus, resolve_gpu_allowlist
 from aea.queue import append_jsonl
 from aea.state import CampaignState
 
@@ -162,7 +162,9 @@ def render_status_md(
     lines.append(f"- Launched runs: `{state.launched_runs}` / max `{budgets.max_runs}` (frozen)")
     lines.append(f"- LLM calls: `{state.llm_calls}` / max `{budgets.max_llm_calls}` (frozen)")
     lines.append(f"- Queue: `{len(state.queue_order)}`")
-    lines.append(f"- GPUs allowlist: `{spec.gpus}` (fill idle in parallel)")
+    lines.append(
+        f"- GPUs allowlist: `{spec.gpus if spec.gpus else 'all (any idle)'}` (fill idle in parallel)"
+    )
     lines.append("")
     lines.append(
         f"- Budget lock: `max_runs={budgets.max_runs}` "
@@ -195,7 +197,7 @@ def render_status_md(
     lines.append("")
     lines.append("| index | name | mem used/total (MB) | util% | procs | idle |")
     lines.append("|------:|------|--------------------:|------:|------:|:----:|")
-    allowed = set(spec.gpus)
+    allowed = set(resolve_gpu_allowlist(spec.gpus))
     for g in gpus:
         mark = "yes" if g.is_idle and g.index in allowed else ("idle*" if g.is_idle else "no")
         lines.append(

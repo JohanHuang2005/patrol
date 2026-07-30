@@ -7,10 +7,8 @@ from typing import Any
 import yaml
 
 
-DEFAULT_GTT_WORKSPACE = Path(
-    __import__("os").environ.get("GTT_WORKSPACE")
-    or str(Path.home() / "projects" / "GTTworkspace")
-)
+# Legacy optional expand token; empty unless GTT_WORKSPACE is set in the environment.
+DEFAULT_GTT_WORKSPACE = __import__("os").environ.get("GTT_WORKSPACE", "")
 
 
 @dataclass
@@ -112,7 +110,7 @@ class CampaignSpec:
     tick_sec: int = 3600  # legacy alias; prefer patrol.interval_sec
     gpus: list[int] = field(default_factory=list)
     project_root: str | None = None
-    gtt_workspace: str = str(DEFAULT_GTT_WORKSPACE)
+    gtt_workspace: str = DEFAULT_GTT_WORKSPACE
     budgets: Budgets = field(default_factory=Budgets)
     objective: Objective = field(default_factory=Objective)
     seed_queue: list[LaunchBlock] = field(default_factory=list)
@@ -132,7 +130,9 @@ class CampaignSpec:
             return Path(aea_root) / "records" / self.name
         if self.project_root:
             return Path(self.project_root) / "reports" / self.name
-        return Path(self.gtt_workspace) / "runtime" / "runs" / "shared" / self.name
+        if self.gtt_workspace:
+            return Path(self.gtt_workspace) / "runtime" / "runs" / "shared" / self.name
+        return Path("records") / self.name
 
     def resolved_state_dir(self, aea_root: Path) -> Path:
         if self.state_dir:

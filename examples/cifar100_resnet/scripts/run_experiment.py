@@ -2,7 +2,7 @@
 """CIFAR-100 long training (WideResNet / ResNet) — AEA CONTRACT.
 
 Classic setting (Zagoruyko & Komodakis style): WRN-28-10, 200 epochs, SGD+cosine.
-On A800 this is typically multi-hour; designed so agent supervision is meaningful.
+Multi-hour GPU training; designed so agent supervision is meaningful.
 """
 
 from __future__ import annotations

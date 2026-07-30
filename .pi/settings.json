@@ -1,5 +1,5 @@
 {
-  "defaultProvider": "local-8012",
+  "defaultProvider": "local-llm",
   "defaultModel": "gpt-5.4-mini",
   "sessionDir": "sessions",
   "extensions": [

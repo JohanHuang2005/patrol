@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import time
@@ -96,6 +97,12 @@ class GenericAdapter(ExperimentAdapter):
             )
 
         session = f"aea_{self.spec.name}_{run_id}"[:80].replace("/", "_")
+        # Ensure uniqueness: append hash if truncated
+        import hashlib
+        full_name = f"aea_{self.spec.name}_{run_id}".replace("/", "_")
+        if len(full_name) > 80:
+            short_hash = hashlib.md5(run_id.encode()).hexdigest()[:6]
+            session = f"aea_{self.spec.name}_{short_hash}"[:80].replace("/", "_")
         log_path = run_dir / "train.log"
         env_exports = {
             "CUDA_VISIBLE_DEVICES": str(gpu),
@@ -104,6 +111,11 @@ class GenericAdapter(ExperimentAdapter):
             **self.project.launch.env,
             **(block.required_env or {}),
         }
+        # Forward optional host env needed by example scripts (no hardcoded paths in repo).
+        for key in ("AEA_GYMNASIUM_SITE", "PYTHONPATH", "UV_CACHE_DIR"):
+            val = os.environ.get(key)
+            if val and key not in env_exports:
+                env_exports[key] = val
         wrap = run_dir / "_launch.sh"
         wrap.write_text(
             "#!/usr/bin/env bash\n"

@@ -21,16 +21,12 @@ from pathlib import Path
 from typing import Any
 
 # Allow offline reuse of a preinstalled gymnasium (optional).
-# Set AEA_GYMNASIUM_SITE to a site-packages dir that contains gymnasium,
-# e.g. export AEA_GYMNASIUM_SITE=/path/to/.venv/lib/python3.12/site-packages
-_extra = Path(
-    __import__("os").environ.get(
-        "AEA_GYMNASIUM_SITE",
-        "/home/huangyouhan/projects/GTTworkspace/.venv/lib/python3.12/site-packages",
-    )
-)
-if _extra.is_dir() and str(_extra) not in sys.path:
-    sys.path.insert(0, str(_extra))
+# export AEA_GYMNASIUM_SITE=/path/to/.venv/lib/python3.12/site-packages
+_extra_env = __import__("os").environ.get("AEA_GYMNASIUM_SITE", "").strip()
+if _extra_env:
+    _extra = Path(_extra_env)
+    if _extra.is_dir() and str(_extra) not in sys.path:
+        sys.path.insert(0, str(_extra))
 
 import gymnasium as gym
 import numpy as np

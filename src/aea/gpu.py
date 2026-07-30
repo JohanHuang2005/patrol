@@ -75,10 +75,21 @@ def _count_compute_procs(gpu_index: int) -> int:
     return len(lines)
 
 
-def pick_idle_gpu(allowed: list[int], reserved: set[int] | None = None) -> int | None:
+def resolve_gpu_allowlist(allowed: list[int] | None = None) -> list[int]:
+    """Return explicit allowlist, or all detected GPU indices when empty/None.
+
+    Empty allowlist means \"any idle GPU\" — experiments are not pinned to a card.
+    """
+    if allowed:
+        return list(allowed)
+    return [g.index for g in query_gpus()]
+
+
+def pick_idle_gpu(allowed: list[int] | None = None, reserved: set[int] | None = None) -> int | None:
     reserved = reserved or set()
+    pool = resolve_gpu_allowlist(allowed)
     infos = {g.index: g for g in query_gpus()}
-    for idx in allowed:
+    for idx in pool:
         if idx in reserved:
             continue
         info = infos.get(idx)

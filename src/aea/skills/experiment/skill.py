@@ -69,14 +69,15 @@ class ExperimentSkill:
             "whitelist": whitelist,
             "project_whitelist_full": project_whitelist,
             "seed": seed,
-            "dry_launch": not bool(gpus),
+            "dry_launch": False,
             "proposal_notes": {
                 "objective": metric_reason,
                 "whitelist": wl_reason,
                 "seed": seed_reason,
                 "gpus": gpu_reason,
                 "review_hint": (
-                    "请人确认：目标指标、可调参数白名单、初始 seed、GPU 列表。"
+                    "请人确认：目标指标、可调参数白名单、初始 seed。"
+                    "gpus 为空表示可用全部空闲 GPU（不固定卡）；若需限制再改 gpus 列表。"
                     "批准后按此配置运行；运行中仅允许 whitelist 内 enqueue。"
                 ),
             },
@@ -106,7 +107,7 @@ class ExperimentSkill:
             "### Experiment-skill (approved plan config)",
             f"- project_root: `{cfg.get('project_root')}`",
             f"- objective: `{json.dumps(cfg.get('objective') or {}, ensure_ascii=False)}`",
-            f"- gpus: `{cfg.get('gpus')}`",
+            f"- gpus: `{cfg.get('gpus') or 'all (any idle)'}`",
             f"- whitelist: `{cfg.get('whitelist')}`",
             f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
             "- Explore: config-only via enqueue; new attempt = new run_dir; do not kill mid-train.",
@@ -143,7 +144,8 @@ class ExperimentSkill:
             spec.report_dir = str(store.dir)
             spec.state_dir = str(store.dir)
             engine = Engine(spec, aea_root)
-            dry = bool(cfg.get("dry_launch")) or not (cfg.get("gpus") or [])
+            # Empty gpus => use all detected GPUs at launch time (not dry-run).
+            dry = bool(cfg.get("dry_launch"))
             path = engine.tick(dry_launch=dry, sync=False)
             actions.append({"type": "tick", "status_path": str(path), "dry_launch": dry})
         except Exception as exc:  # noqa: BLE001
@@ -305,9 +307,10 @@ def _propose_gpus(nl: str) -> tuple[list[int], str]:
     if nums:
         gpus = [int(x) for x in nums]
         return gpus, f"gpus from NL: {gpus}"
-    if re.search(r"自动|auto\s*gpu|空闲", nl):
-        return [], "NL asked auto/idle; leave gpus empty for human to fill or dry_launch"
-    return [], "gpus not specified — empty means dry_launch until human sets GPUs in plan revise"
+    # Default / auto / idle: empty allowlist => runtime uses all detected GPUs.
+    if re.search(r"自动|auto\s*gpu|空闲|全部|any\s*gpu|all\s*gpu", nl, re.I):
+        return [], "NL asked auto/all/idle GPUs — empty allowlist means any idle GPU"
+    return [], "gpus not pinned — empty allowlist means any idle GPU at launch time"
 
 
 def _persist_exp_config(store: SessionStore, cfg: dict[str, Any]) -> None:

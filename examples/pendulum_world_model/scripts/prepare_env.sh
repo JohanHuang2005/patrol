@@ -7,7 +7,10 @@ cd "$ROOT"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
 AEA_ROOT="$(cd "$ROOT/../.." && pwd)"
 CIFAR_VENV="$AEA_ROOT/examples/cifar100_resnet/.venv"
-GTT_SITE="/home/huangyouhan/projects/GTTworkspace/.venv/lib/python3.12/site-packages"
+GTT_SITE="${AEA_GYMNASIUM_SITE:-}"
+if [[ -z "$GTT_SITE" && -n "${GTT_WORKSPACE:-}" ]]; then
+  GTT_SITE="$GTT_WORKSPACE/.venv/lib/python3.12/site-packages"
+fi
 
 if curl -sS -o /dev/null --connect-timeout 1 http://127.0.0.1:10808 2>/dev/null; then
   export http_proxy=http://127.0.0.1:10808
@@ -34,7 +37,7 @@ fi
 # Launch already uses `uv run --project .`; with symlinked venv, inject via .venv check below.
 SITE_HOOK="$ROOT/.pth_hooks"
 mkdir -p "$SITE_HOOK"
-if [[ -d "$GTT_SITE/gymnasium" ]]; then
+if [[ -n "$GTT_SITE" && -d "$GTT_SITE/gymnasium" ]]; then
   echo "$GTT_SITE" > "$SITE_HOOK/gtt_site.pth"
 fi
 

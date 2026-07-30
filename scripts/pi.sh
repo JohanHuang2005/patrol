@@ -10,7 +10,7 @@ cd "$ROOT"
 export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-$ROOT/.pi/agent}"
 export PI_TELEMETRY="${PI_TELEMETRY:-0}"
 export PI_SKIP_VERSION_CHECK="${PI_SKIP_VERSION_CHECK:-1}"
-# Local 8012 LLM should not go through HTTP proxy
+# Local LLM (127.0.0.1) should not go through HTTP proxy
 export no_proxy="${no_proxy:-127.0.0.1,localhost}"
 export NO_PROXY="$no_proxy"
 

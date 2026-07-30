@@ -74,13 +74,9 @@ def _maybe_write_canvas(store: SessionStore, goal: str, status: str, n_events: i
     canvas_dir = os.environ.get("CURSOR_CANVAS_DIR")
     if not canvas_dir:
         home = Path.home()
-        preferred = home / ".cursor" / "projects" / "home-huangyouhan" / "canvases"
-        if preferred.is_dir():
-            canvas_dir = str(preferred)
-        else:
-            candidates = sorted((home / ".cursor" / "projects").glob("*/canvases"))
-            if candidates:
-                canvas_dir = str(candidates[0])
+        candidates = sorted((home / ".cursor" / "projects").glob("*/canvases"))
+        if candidates:
+            canvas_dir = str(candidates[0])
     if not canvas_dir:
         return None
     dest_dir = Path(canvas_dir)
