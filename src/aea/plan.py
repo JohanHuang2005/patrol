@@ -116,7 +116,9 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         if name in prev_by_name:
             merged = dict(prev_by_name[name].config)
             for k, v in cfg.items():
-                if v not in (None, "", [], {}):
+                if k == "gpus":
+                    merged["gpus"] = list(v or [])
+                elif v not in (None, "", [], {}):
                     merged[k] = v
             cfg = merged
         new_skills.append(SkillRef(name=name, config=cfg))
