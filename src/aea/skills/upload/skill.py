@@ -77,11 +77,23 @@ class UploadSkill:
 
     def on_tick(self, store: SessionStore, ref: SkillRef) -> list[dict[str, Any]]:
         cfg = dict(ref.config)
-        src = Path(str(cfg.get("src") or ""))
+        src_raw = str(cfg.get("src") or "").strip()
         dest = str(cfg.get("dest") or "")
         mode = str(cfg.get("mode") or "mock")
         actions: list[dict[str, Any]] = []
-        if not src.exists():
+        # Empty src must not become Path(".") (exists=True) on some platforms.
+        if not src_raw or src_raw in {".", "./"}:
+            err = "src missing: (empty)"
+            actions.append({"type": "upload_failed", "error": err})
+            cfg["last_status"] = "src_missing"
+            _persist_config(store, ref.name, cfg)
+            store.append_jsonl(
+                store.action_log_path,
+                {"ts": time.time(), "skill": "upload", "action": "upload_failed", "error": err},
+            )
+            return actions
+        src = Path(src_raw)
+        if not src.exists() or not src.is_file():
             actions.append({"type": "upload_failed", "error": f"src missing: {src}"})
             cfg["last_status"] = "src_missing"
             _persist_config(store, ref.name, cfg)
@@ -157,6 +169,10 @@ class UploadSkill:
 
 
 def _guess_src(nl: str) -> str | None:
+    # Windows absolute: C:\foo\bar.txt or C:/foo/bar.txt
+    m = re.search(r"([A-Za-z]:[\\/][^\s,，\"']+?\.\w+)", nl)
+    if m:
+        return m.group(1)
     m = re.search(r"(/[\w\-./]+\.\w+)", nl)
     if m:
         return m.group(1)
