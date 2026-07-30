@@ -121,8 +121,8 @@ class ExperimentSkill:
             ToolSpec("aea_run_tick", "Session wakeup / ops tick for this experiment plan."),
             ToolSpec(
                 "aea_enqueue",
-                "Enqueue whitelist overrides from a parent run. Does not need an idle GPU; "
-                "queued runs launch later. Use when next=await_pi.",
+                "Enqueue whitelist overrides from a parent run when queue has capacity. "
+                "Replaces pending queued siblings from the same parent.",
             ),
             ToolSpec("aea_report", "Generate session report."),
         ]

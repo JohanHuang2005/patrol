@@ -64,8 +64,9 @@ approve 后预算冻结在 `state.json` 的 `frozen_budgets`；**已 approve 的
 | 变量 | 默认 | 含义 |
 |------|------|------|
 | `AEA_GPU_IDLE_MEM_MB` | 8000 | 无进程时 used mem 上限 |
-| `AEA_GPU_IDLE_UTIL` | 30 | util% 上限（且需满足 min free） |
+| `AEA_GPU_IDLE_UTIL` | 50 | util% 上限（且需满足 min free） |
 | `AEA_GPU_IDLE_MIN_FREE_MB` | 4000 | util 低时的最小空闲显存 |
+| `AEA_MAX_QUEUE_DEPTH` | `max(2, 2×GPU数)` | 排队深度上限，超出则 enqueue 背压 |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
 

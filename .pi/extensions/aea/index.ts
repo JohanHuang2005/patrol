@@ -110,9 +110,9 @@ export default function aeaExtension(pi: ExtensionAPI) {
     "\n## Patrol / explore rules (critical)\n" +
     "- When a run shows `next=await_pi`, call `aea_enqueue` with whitelist `override`s from that parent.\n" +
     "- Config changes MUST use `aea_enqueue` or `aea_plan_revise` (whitelist expansion); never shell-edit configs.\n" +
-    "- **Enqueue does NOT need an idle GPU.** Queue the run now; the engine launches later when a card is free.\n" +
-    "- Do not wait/idle just because status notes say `no idle GPU in allowlist`.\n" +
-    "- You may enqueue multiple distinct override sets from the same parent (different knobs).\n" +
+    "- Enqueue when queue has capacity (`queue_len < queue_capacity` in ops digest).\n" +
+    "- New enqueue from the same parent **replaces** its pending queued siblings (latest hypothesis wins).\n" +
+    "- If `enqueue_backpressure=true`, wait for runs to launch/finish — do not stack stale configs.\n" +
     "- Prefer `aea_enqueue` over shell hacks. Do not call `aea_run_tick` with `pi=true` from inside patrol (avoids recursion).\n";
 
   const PATROL_PROMPT =
@@ -256,8 +256,8 @@ export default function aeaExtension(pi: ExtensionAPI) {
     name: "aea_enqueue",
     label: "AEA Enqueue",
     description:
-      "Enqueue a whitelist explore run from a parent run_id. Does NOT require an idle GPU; " +
-      "the run sits in queue until launch. Use when status shows next=await_pi.",
+      "Enqueue a whitelist explore run from a parent run_id when queue has capacity. " +
+      "Replaces pending queued siblings from the same parent. Use when next=await_pi.",
     parameters: Type.Object({
       session: Type.String(),
       from_run: Type.String({ description: "Parent run_id" }),

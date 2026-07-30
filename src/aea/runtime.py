@@ -292,7 +292,9 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         "If any run has next=await_pi, call aea_enqueue with whitelist overrides from that parent.\n"
         "If a knob is missing from whitelist, call aea_plan_revise to propose expanding whitelist "
         "(subset of project contract only).\n"
-        "Enqueue does NOT require an idle GPU — queue now; launch waits for a free card.\n"
+        "Enqueue when queue has capacity (see digest `queue_len` / `queue_capacity`). "
+        "New enqueue from the same parent replaces its pending queued siblings. "
+        "If `enqueue_backpressure=true`, wait for launch/completion before enqueueing more.\n"
         "Do not invoke aea_run_tick with pi=true from inside this patrol.\n\n"
         + briefing
     )

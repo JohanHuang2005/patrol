@@ -6,7 +6,8 @@ import time
 from pathlib import Path
 
 from aea.campaign import CampaignSpec, ExploreConfig, LaunchBlock, Objective
-from aea.decisions import enqueue_from_pi
+from aea.decisions import enqueue_from_pi, max_queue_depth_for_gpus, queue_allows_enqueue
+from aea.queue import pending_queue_count
 from aea.guardrails import filter_whitelist_overrides, validate_overrides
 from aea.state import CampaignState, RunRecord
 
@@ -90,3 +91,82 @@ def test_enqueue_skip_duplicate(tmp_path: Path):
         decisions_path=decisions,
     )
     assert second is None
+
+
+def test_enqueue_supersedes_pending_sibling(tmp_path: Path):
+    spec = _minimal_spec()
+    state = CampaignState(name="t", started_at=time.time())
+    block = LaunchBlock(slug="b", variant="d", seed=0)
+    parent_id = "parent1"
+    state.runs[parent_id] = RunRecord(
+        run_id=parent_id,
+        status="done",
+        label="p",
+        launch=block.to_dict(),
+        next_action="await_pi",
+    )
+    decisions = tmp_path / "decisions.jsonl"
+    first = enqueue_from_pi(
+        state=state,
+        spec=spec,
+        from_run_id=parent_id,
+        overrides=["lr=0.001"],
+        hypothesis="try low lr",
+        decisions_path=decisions,
+    )
+    assert first is not None
+    second = enqueue_from_pi(
+        state=state,
+        spec=spec,
+        from_run_id=parent_id,
+        overrides=["width=32"],
+        hypothesis="wider",
+        decisions_path=decisions,
+    )
+    assert second is not None
+    assert first.status == "skipped"
+    assert pending_queue_count(state) == 1
+    assert state.queue_order == [second.run_id]
+
+
+def test_enqueue_queue_backpressure(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AEA_MAX_QUEUE_DEPTH", "1")
+    spec = _minimal_spec()
+    state = CampaignState(name="t", started_at=time.time())
+    block = LaunchBlock(slug="b", variant="d", seed=0)
+    parent_a = "parent_a"
+    parent_b = "parent_b"
+    for pid in (parent_a, parent_b):
+        state.runs[pid] = RunRecord(
+            run_id=pid,
+            status="done",
+            label=pid,
+            launch=block.to_dict(),
+            next_action="await_pi",
+        )
+    decisions = tmp_path / "decisions.jsonl"
+    first = enqueue_from_pi(
+        state=state,
+        spec=spec,
+        from_run_id=parent_a,
+        overrides=["lr=0.001"],
+        hypothesis="",
+        decisions_path=decisions,
+    )
+    assert first is not None
+    second = enqueue_from_pi(
+        state=state,
+        spec=spec,
+        from_run_id=parent_b,
+        overrides=["width=16"],
+        hypothesis="",
+        decisions_path=decisions,
+    )
+    assert second is None
+    assert queue_allows_enqueue(state, spec) == (False, "queue_backpressure:1/1")
+
+
+def test_max_queue_depth_scales_with_gpus(monkeypatch):
+    monkeypatch.delenv("AEA_MAX_QUEUE_DEPTH", raising=False)
+    assert max_queue_depth_for_gpus([0, 1]) == 4
+    assert max_queue_depth_for_gpus([]) >= 2

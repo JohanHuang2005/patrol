@@ -12,10 +12,23 @@
 1. Check GPU table in `status.md`.
 2. Tune env (see [DEPLOY.md](DEPLOY.md#gpu-策略)):
    - `AEA_GPU_IDLE_MEM_MB` (default 8000)
-   - `AEA_GPU_IDLE_UTIL` (default 30)
+   - `AEA_GPU_IDLE_UTIL` (default 50)
    - `AEA_GPU_IDLE_MIN_FREE_MB` (default 4000)
 3. Pin cards: revise plan / NL `gpu 0` before approve.
 4. Dry run: NL `干跑` / `dry_launch true` — no real GPU needed.
+
+## Enqueue backpressure / stale queue
+
+**Symptom**: Many `queued` runs with `await_gpu`, Pi keeps enqueueing, configs feel outdated vs latest `done` runs.
+
+**Design**:
+- Queue depth capped at `AEA_MAX_QUEUE_DEPTH` (default `max(2, 2×GPU allowlist size)`). When full, `aea_enqueue` returns skip reason `queue_backpressure`.
+- New enqueue from the same parent **replaces** its pending queued siblings (status `skipped`, reason `superseded_by_new_enqueue_from:…`). Latest Pi hypothesis wins; already-running children are untouched.
+
+**Actions**:
+1. Check ops digest: `queue_len`, `queue_capacity`, `enqueue_backpressure`.
+2. If backpressure, wait for tick to launch or runs to finish before more enqueue.
+3. Tune `AEA_MAX_QUEUE_DEPTH` if you want more parallel pending configs per GPU slot.
 
 ## Pi patrol timeout
 
@@ -38,7 +51,7 @@
 **Actions**:
 1. Read `decisions.jsonl` for exact reason.
 2. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
-3. Wait for GPU — enqueue does **not** require idle GPU; only launch does.
+3. Wait for GPU — enqueue respects queue depth; only launch needs idle GPU.
 
 ## `token_usage_summary.json` missing or empty
 

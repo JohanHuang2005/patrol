@@ -23,7 +23,7 @@ def idle_mem_threshold_mb() -> int:
 
 def idle_util_threshold_pct() -> int:
     """Max GPU utilization % for idle when enough free memory."""
-    return _env_int("AEA_GPU_IDLE_UTIL", 30)
+    return _env_int("AEA_GPU_IDLE_UTIL", 50)
 
 
 def idle_min_free_mb() -> int:

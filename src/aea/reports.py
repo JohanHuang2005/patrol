@@ -7,8 +7,9 @@ from typing import Any
 
 from aea.budgets import effective_budgets
 from aea.campaign import CampaignSpec
+from aea.decisions import max_queue_depth_for_gpus
 from aea.gpu import GpuInfo, query_gpus, resolve_gpu_allowlist
-from aea.queue import append_jsonl
+from aea.queue import append_jsonl, pending_queue_count
 from aea.state import CampaignState
 
 
@@ -162,7 +163,7 @@ def render_status_md(
     budgets = effective_budgets(state, spec)
     lines.append(f"- Launched runs: `{state.launched_runs}` / max `{budgets.max_runs}` (frozen)")
     lines.append(f"- LLM calls: `{state.llm_calls}` / max `{budgets.max_llm_calls}` (frozen)")
-    lines.append(f"- Queue: `{len(state.queue_order)}`")
+    lines.append(f"- Queue: `{pending_queue_count(state)}` / max `{max_queue_depth_for_gpus(spec.gpus)}`")
     lines.append(
         f"- GPUs allowlist: `{spec.gpus if spec.gpus else 'all (any idle)'}` (fill idle in parallel)"
     )

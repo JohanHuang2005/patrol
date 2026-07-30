@@ -36,4 +36,4 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # 若项目�
 ## 探索提示
 
 - 完成后 run 显示 `next=await_pi` → Pi/CLI `aea enqueue --from-run <parent> --override lr=0.0001`
-- GPU 满时可先 enqueue 排队，launch 稍后自动进行
+- 队列满时 enqueue 会背压；同一 parent 的新 enqueue 会替换其 pending 排队项

@@ -54,6 +54,31 @@ def attach_existing(
     return rec
 
 
+def pending_queue_count(state: CampaignState) -> int:
+    return sum(1 for rid in state.queue_order if state.runs.get(rid) and state.runs[rid].status == "queued")
+
+
+def cancel_queued_run(state: CampaignState, rec: RunRecord, *, reason: str) -> None:
+    """Drop a queued run so newer explore decisions can take its slot."""
+    if rec.run_id in state.queue_order:
+        state.queue_order = [x for x in state.queue_order if x != rec.run_id]
+    rec.status = "skipped"
+    rec.terminal_reason = reason
+    rec.next_action = "superseded"
+    rec.updated_at = time.time()
+
+
+def supersede_queued_from_parent(state: CampaignState, from_run_id: str) -> list[str]:
+    """Cancel pending queued children from the same parent (latest Pi decision wins)."""
+    cancelled: list[str] = []
+    for rec in state.runs.values():
+        if rec.explored_from != from_run_id or rec.status != "queued":
+            continue
+        cancel_queued_run(state, rec, reason=f"superseded_by_new_enqueue_from:{from_run_id}")
+        cancelled.append(rec.run_id)
+    return cancelled
+
+
 def pop_next_queued(state: CampaignState) -> RunRecord | None:
     while state.queue_order:
         rid = state.queue_order[0]

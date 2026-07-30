@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+from aea.decisions import max_queue_depth_for_gpus
 from aea.gpu import query_gpus, resolve_gpu_allowlist
+from aea.queue import pending_queue_count
 from aea.session import SessionStore, SkillRef
 from aea.state import CampaignState
 
@@ -18,6 +20,8 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
         "status_path": str(store.dir / "status.md"),
         "state_path": str(store.state_path),
         "queue_len": 0,
+        "queue_capacity": 0,
+        "enqueue_backpressure": False,
         "launched_runs": 0,
         "llm_calls": 0,
         "await_pi": [],
@@ -36,7 +40,10 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     except Exception:  # noqa: BLE001
         return digest
 
-    digest["queue_len"] = len(state.queue_order)
+    digest["queue_len"] = pending_queue_count(state)
+    cap = max_queue_depth_for_gpus(cfg.get("gpus"))
+    digest["queue_capacity"] = cap
+    digest["enqueue_backpressure"] = digest["queue_len"] >= cap
     digest["launched_runs"] = state.launched_runs
     digest["llm_calls"] = state.llm_calls
 
@@ -106,7 +113,9 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
         f"- whitelist: `{cfg.get('whitelist')}`",
         f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
         "- Explore: config-only via `aea_enqueue`; new attempt = new run_dir; do not kill mid-train.",
-        "- Enqueue does NOT require idle GPU — queue now, engine launches when a card frees.",
+        "- Enqueue when queue has capacity (`queue_len < queue_capacity` in digest).",
+        "- New enqueue from the same parent replaces its pending queued siblings (latest hypothesis wins).",
+        "- If `enqueue_backpressure=true`, wait for launch/completion before enqueueing more.",
     ]
     if not approved:
         notes = cfg.get("proposal_notes") or {}

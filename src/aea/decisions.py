@@ -1,14 +1,40 @@
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Any
 
 from aea.campaign import CampaignSpec, LaunchBlock
 from aea.budgets import effective_budgets
+from aea.gpu import resolve_gpu_allowlist
 from aea.guardrails import filter_whitelist_overrides
-from aea.queue import append_jsonl, enqueue_launch
+from aea.queue import append_jsonl, enqueue_launch, pending_queue_count, supersede_queued_from_parent
 from aea.state import CampaignState, RunRecord
+
+
+def max_queue_depth(spec: CampaignSpec) -> int:
+    """Max pending queued launches before enqueue backpressure."""
+    return max_queue_depth_for_gpus(spec.gpus)
+
+
+def max_queue_depth_for_gpus(gpus: list[int] | None = None) -> int:
+    raw = os.environ.get("AEA_MAX_QUEUE_DEPTH")
+    if raw is not None and str(raw).strip():
+        try:
+            return max(1, int(str(raw).strip()))
+        except ValueError:
+            pass
+    slots = len(resolve_gpu_allowlist(gpus)) or 1
+    return max(2, slots * 2)
+
+
+def queue_allows_enqueue(state: CampaignState, spec: CampaignSpec) -> tuple[bool, str | None]:
+    depth = pending_queue_count(state)
+    cap = max_queue_depth(spec)
+    if depth >= cap:
+        return False, f"queue_backpressure:{depth}/{cap}"
+    return True, None
 
 
 def budget_allows_launch(state: CampaignState, spec: CampaignSpec) -> tuple[bool, str | None]:
@@ -64,6 +90,21 @@ def enqueue_from_pi(
         )
         return None
 
+    ok, reason = queue_allows_enqueue(state, spec)
+    if not ok:
+        append_jsonl(
+            decisions_path,
+            {
+                "ts": time.time(),
+                "run_id": from_run_id,
+                "action": "skip",
+                "reason": reason,
+                "hint": "wait for queued runs to launch or finish before enqueueing more",
+                "backend": "pi",
+            },
+        )
+        return None
+
     rec = state.runs.get(from_run_id)
     if rec is None:
         raise ValueError(f"unknown from_run_id: {from_run_id}")
@@ -104,6 +145,20 @@ def enqueue_from_pi(
             },
         )
         return None
+
+    superseded = supersede_queued_from_parent(state, from_run_id)
+    if superseded:
+        append_jsonl(
+            decisions_path,
+            {
+                "ts": time.time(),
+                "run_id": from_run_id,
+                "action": "supersede",
+                "cancelled_run_ids": superseded,
+                "reason": "pending queued sibling replaced by newer enqueue",
+                "backend": "pi",
+            },
+        )
 
     new_block = LaunchBlock.from_dict(base.to_dict())
     new_block.overrides = _merge_overrides(new_block.overrides, allowed)
