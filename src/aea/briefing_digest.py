@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 from aea.decisions import max_queue_depth_for_gpus
-from aea.gpu import query_gpus, resolve_gpu_allowlist
+from aea.explore import DIRECTION_FAIL_LIMIT, exhausted_directions
+from aea.gpu import gpus_excluded_other_user, query_gpus, resolve_gpu_allowlist
 from aea.queue import pending_queue_count
 from aea.session import SessionStore, SkillRef
 from aea.state import CampaignState
@@ -30,7 +30,14 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
         "recent_done": [],
         "best_run": None,
         "idle_gpus": [],
-        "gpus_allowlist": cfg.get("gpus") or "all (any idle)",
+        "excluded_other_user": [],
+        "gpus_allowlist": cfg.get("gpus") or "all (any idle, this user)",
+        "direction_exhausted": [],
+        "explore_hint": (
+            "Prefer overrides expected to beat baseline/global best; "
+            f"after {DIRECTION_FAIL_LIMIT} consecutive regressions on the same knob set, "
+            "change direction (do not keep tweaking the same keys)."
+        ),
     }
     if not store.state_path.exists():
         return digest
@@ -46,8 +53,14 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     digest["enqueue_backpressure"] = digest["queue_len"] >= cap
     digest["launched_runs"] = state.launched_runs
     digest["llm_calls"] = state.llm_calls
+    digest["direction_exhausted"] = exhausted_directions(state)
+    if digest["direction_exhausted"]:
+        digest["explore_hint"] = (
+            f"CRITICAL: directions {digest['direction_exhausted']} exhausted — "
+            "enqueue with a different key set / hypothesis; do not continue same direction."
+        )
 
-    objective = (cfg.get("objective") or {})
+    objective = cfg.get("objective") or {}
     higher = bool(objective.get("higher_is_better", True))
     best_id: str | None = None
     best_val: float | None = None
@@ -60,6 +73,9 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
             "final": rec.metric.final if rec.metric else None,
             "trend": rec.trend,
             "gpu": rec.gpu,
+            "started_at_cst": rec.started_at_cst,
+            "finished_at_cst": rec.finished_at_cst,
+            "direction": rec.explore_direction,
             "next_action": rec.next_action or "-",
         }
         if rec.next_action == "await_pi":
@@ -89,6 +105,8 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     if best_id is not None:
         digest["best_run"] = {"run_id": best_id, "best": best_val}
 
+    gpus = query_gpus()
+    digest["excluded_other_user"] = gpus_excluded_other_user(gpus)
     allowlist = resolve_gpu_allowlist(cfg.get("gpus"))
     reserved = {
         r.gpu
@@ -97,7 +115,7 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     }
     digest["idle_gpus"] = [
         g.index
-        for g in query_gpus()
+        for g in gpus
         if g.is_idle and g.index in allowlist and g.index not in reserved
     ]
     return digest
@@ -109,13 +127,16 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
         "### Experiment-skill (approved plan config)",
         f"- project_root: `{cfg.get('project_root')}`",
         f"- objective: `{json.dumps(cfg.get('objective') or {}, ensure_ascii=False)}`",
-        f"- gpus: `{cfg.get('gpus') or 'all (any idle)'}`",
+        f"- gpus: `{cfg.get('gpus') or 'all (any idle, this user)'}`",
         f"- whitelist: `{cfg.get('whitelist')}`",
         f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
-        "- Explore: config-only via `aea_enqueue`; new attempt = new run_dir; do not kill mid-train.",
+        "- Explore: config-only via `aea_enqueue`; aim to beat baseline/global best.",
+        f"- Same-direction consecutive regressions ≥{DIRECTION_FAIL_LIMIT} → `direction_exhausted` — change knobs/logic.",
+        "- New attempt = new run_dir; do not kill mid-train.",
         "- Enqueue when queue has capacity (`queue_len < queue_capacity` in digest).",
         "- New enqueue from the same parent replaces its pending queued siblings (latest hypothesis wins).",
         "- If `enqueue_backpressure=true`, wait for launch/completion before enqueueing more.",
+        "- GPUs with other Linux users' compute apps are excluded (`excluded_other_user`).",
     ]
     if not approved:
         notes = cfg.get("proposal_notes") or {}
@@ -130,4 +151,9 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
         json.dumps(digest, ensure_ascii=False, indent=2),
         "```",
     ]
+    if digest.get("direction_exhausted"):
+        lines += [
+            "",
+            f"**换方向**：`{digest['direction_exhausted']}` 已连续失败，禁止同方向 enqueue。",
+        ]
     return "\n".join(lines)

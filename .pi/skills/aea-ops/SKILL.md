@@ -17,12 +17,19 @@ One **supervision task** = one session under `records/<session_id>/`.
 ## Explore / patrol
 
 - When `next=await_pi`, call `aea_enqueue` with whitelist overrides from that parent.
+- **Aim to beat baseline / global best** on the primary metric (higher or lower per objective).
+- If ops digest lists `direction_exhausted`, **change knobs/logic** — do not keep tweaking the same key set. Skip reason `direction_exhausted` means ≥3 consecutive regressions on that direction.
+- Avoid absurd values (e.g. `batch_size=70000`); sanity bounds reject them (`sanity_bounds:…`).
 - **Config changes MUST use `aea_enqueue` or `aea_plan_revise`** — never shell-edit training configs.
 - If a knob is missing from whitelist, call `aea_plan_revise` to expand (auto if ⊆ project contract).
 - Enqueue when `queue_len < queue_capacity` (ops digest). Backpressure when full — wait for launch/completion.
 - New enqueue from the same parent replaces its **pending queued** siblings (latest hypothesis wins).
 - Do not call `aea_run_tick` with `pi=true` from inside a Pi patrol (recursion).
 
-GPU: empty `gpus` means any idle card (not pinned). Only set `gpus=[…]` to restrict.
+## GPU
+
+- Empty `gpus` means any **idle card available to this Linux user** (not pinned). Multiple sessions may share the pool.
+- Cards with **other users'** compute apps are auto-excluded (`excluded_other_user` in digest/status).
+- `gpu N` in NL is a preferred/restricted subset — still excluded if another user occupies that card.
 
 Do **not** use removed paths (`aea tick --campaign`, `run.sh campaigns/…`, MCP server, `start_long_campaigns.sh`).

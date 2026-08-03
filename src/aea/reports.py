@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -8,9 +9,21 @@ from typing import Any
 from aea.budgets import effective_budgets
 from aea.campaign import CampaignSpec
 from aea.decisions import max_queue_depth_for_gpus
-from aea.gpu import GpuInfo, query_gpus, resolve_gpu_allowlist
+from aea.events import append_event
+from aea.explore import exhausted_directions
+from aea.gpu import GpuInfo, gpus_excluded_other_user, query_gpus, resolve_gpu_allowlist
 from aea.queue import append_jsonl, pending_queue_count
 from aea.state import CampaignState
+from aea.timefmt import format_cst
+
+
+def _verbose_records() -> bool:
+    return str(os.environ.get("AEA_VERBOSE_RECORDS", "0")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
 
 def _load_token_summary(report_dir: Path) -> dict[str, Any] | None:
@@ -31,13 +44,12 @@ def write_tick_artifacts(
     report_dir: Path,
     tick_actions: list[dict[str, Any]],
     notes: list[str] | None = None,
+    gpus: list[GpuInfo] | None = None,
 ) -> Path:
     report_dir.mkdir(parents=True, exist_ok=True)
-    gpus = query_gpus()
+    gpus = gpus if gpus is not None else query_gpus()
+    excluded = gpus_excluded_other_user(gpus)
     status_path = report_dir / "status.md"
-    sources_path = report_dir / "status.md.sources.json"
-    ticks_path = report_dir / "ticks.jsonl"
-    summary_path = report_dir / "campaign_summary.json"
 
     md = render_status_md(
         spec=spec,
@@ -46,24 +58,12 @@ def write_tick_artifacts(
         tick_actions=tick_actions,
         notes=notes or [],
         token_summary=_load_token_summary(report_dir),
+        excluded_other_user=excluded,
     )
     status_path.write_text(md, encoding="utf-8")
 
-    sources = {
-        "sources": [
-            {"type": "campaign", "ref": spec.name, "note": "AEA explore campaign"},
-            {"type": "state", "ref": str(state.name), "note": f"runs={len(state.runs)}"},
-            *[
-                {"type": "run_dir", "ref": r.run_dir, "note": r.status}
-                for r in state.runs.values()
-                if r.run_dir
-            ],
-        ]
-    }
-    sources_path.write_text(json.dumps(sources, indent=2, ensure_ascii=False), encoding="utf-8")
-
+    ts = time.time()
     tick_row = {
-        "ts": time.time(),
         "campaign": spec.name,
         "stopped": state.stopped,
         "stopped_reason": state.stopped_reason,
@@ -71,77 +71,45 @@ def write_tick_artifacts(
         "llm_calls": state.llm_calls,
         "queue_len": len(state.queue_order),
         "actions": tick_actions,
-        "gpus": [g.__dict__ for g in gpus],
+        "excluded_other_user": excluded,
+        "idle_pool": resolve_gpu_allowlist(spec.gpus),
+        "notes": notes or [],
         "runs": [
             {
                 "run_id": r.run_id,
                 "status": r.status,
                 "best": r.metric.best if r.metric else None,
                 "final": r.metric.final if r.metric else None,
-                "trend": r.trend,
                 "gpu": r.gpu,
+                "started_at_cst": r.started_at_cst,
+                "finished_at_cst": r.finished_at_cst,
             }
             for r in state.runs.values()
         ],
     }
-    append_jsonl(ticks_path, tick_row)
+    append_event(report_dir, kind="tick", payload=tick_row, ts=ts)
 
-    summary = {
-        "name": spec.name,
-        "mode": spec.mode,
-        "updated_at": time.time(),
-        "started_at": state.started_at,
-        "stopped": state.stopped,
-        "stopped_reason": state.stopped_reason,
-        "launched_runs": state.launched_runs,
-        "llm_calls": state.llm_calls,
-        "objective": {
-            "primary_metric": spec.objective.primary_metric,
-            "higher_is_better": spec.objective.higher_is_better,
-        },
-        "best_run": _best_run_summary(state, spec),
-        "run_count": len(state.runs),
-    }
-    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
-
-    # Workflow-guide-aligned structured layer (campaign-level, not GTT run-level)
-    session_id = spec.name.removeprefix("session_") if spec.name.startswith("session_") else spec.name
-    experiment_summary = {
-        "schema": "aea_experiment_summary_v1",
-        "session_id": session_id,
-        "campaign": spec.name,
-        "mode": spec.mode,
-        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "objective": summary["objective"],
-        "best_run": summary["best_run"],
-        "run_count": summary["run_count"],
-        "launched_runs": state.launched_runs,
-        "llm_calls": state.llm_calls,
-        "artifacts": {
-            "status_md": str(status_path),
-            "ticks_jsonl": str(ticks_path),
-            "decisions_jsonl": str(report_dir / "decisions.jsonl"),
-            "llm_chat_log": str(report_dir / "llm_chat.log"),
-            "token_usage_jsonl": str(report_dir / "token_usage.jsonl"),
-            "token_usage_summary": str(report_dir / "token_usage_summary.json"),
-            "state_json": "state.json (same records dir)",
-        },
-        "runs": [
+    # Legacy ticks.jsonl only when verbose (old tooling / deep debug)
+    if _verbose_records():
+        append_jsonl(
+            report_dir / "ticks.jsonl",
             {
-                "run_id": r.run_id,
-                "status": r.status,
-                "best": r.metric.best if r.metric else None,
-                "final": r.metric.final if r.metric else None,
-                "run_dir": r.run_dir,
-                "variant": (r.launch or {}).get("variant") if r.launch else None,
-            }
-            for r in state.runs.values()
-        ],
-    }
-    (report_dir / "experiment_summary.json").write_text(
-        json.dumps(experiment_summary, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+                "ts": ts,
+                "ts_cst": format_cst(ts),
+                **tick_row,
+                "gpus": [g.__dict__ for g in gpus],
+            },
+        )
+        sources = {
+            "sources": [
+                {"type": "campaign", "ref": spec.name, "note": "AEA explore campaign"},
+                {"type": "state", "ref": str(state.name), "note": f"runs={len(state.runs)}"},
+            ]
+        }
+        (report_dir / "status.md.sources.json").write_text(
+            json.dumps(sources, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
     return status_path
 
 
@@ -153,20 +121,30 @@ def render_status_md(
     tick_actions: list[dict[str, Any]],
     notes: list[str],
     token_summary: dict[str, Any] | None = None,
+    excluded_other_user: list[int] | None = None,
 ) -> str:
+    excluded_other_user = (
+        excluded_other_user if excluded_other_user is not None else gpus_excluded_other_user(gpus)
+    )
     lines: list[str] = []
     lines.append(f"# 监督任务 Status — `{spec.name}`")
     lines.append("")
-    lines.append(f"- Updated: `{time.strftime('%Y-%m-%d %H:%M:%S')}`")
+    lines.append(f"- Updated: `{format_cst()}`")
     lines.append(f"- Mode: `{spec.mode}`")
     lines.append(f"- Stopped: `{state.stopped}` ({state.stopped_reason or '-'})")
     budgets = effective_budgets(state, spec)
     lines.append(f"- Launched runs: `{state.launched_runs}` / max `{budgets.max_runs}` (frozen)")
     lines.append(f"- LLM calls: `{state.llm_calls}` / max `{budgets.max_llm_calls}` (frozen)")
     lines.append(f"- Queue: `{pending_queue_count(state)}` / max `{max_queue_depth_for_gpus(spec.gpus)}`")
+    pool = resolve_gpu_allowlist(spec.gpus)
     lines.append(
-        f"- GPUs allowlist: `{spec.gpus if spec.gpus else 'all (any idle)'}` (fill idle in parallel)"
+        f"- GPUs allowlist: `{spec.gpus if spec.gpus else 'all (any idle, this user)'}` "
+        f"— usable pool `{pool}` (sessions may share; fill idle in parallel)"
     )
+    lines.append(f"- excluded_other_user: `{excluded_other_user}`")
+    exhausted = exhausted_directions(state)
+    if exhausted:
+        lines.append(f"- direction_exhausted: `{exhausted}` — change explore knobs/logic")
     lines.append("")
     lines.append(
         f"- Budget lock: `max_runs={budgets.max_runs}` "
@@ -197,25 +175,37 @@ def render_status_md(
         lines.append("")
     lines.append("## GPUs")
     lines.append("")
-    lines.append("| index | name | mem used/total (MB) | util% | procs | idle |")
-    lines.append("|------:|------|--------------------:|------:|------:|:----:|")
-    allowed = set(resolve_gpu_allowlist(spec.gpus))
+    lines.append("| index | name | mem used/total (MB) | util% | procs | other_user | idle |")
+    lines.append("|------:|------|--------------------:|------:|------:|-----------:|:----:|")
+    allowed = set(pool)
     for g in gpus:
-        mark = "yes" if g.is_idle and g.index in allowed else ("idle*" if g.is_idle else "no")
+        if g.blocked_by_other_user:
+            mark = "blocked"
+        elif g.is_idle and g.index in allowed:
+            mark = "yes"
+        elif g.is_idle:
+            mark = "idle*"
+        else:
+            mark = "no"
+        other = ",".join(g.other_user_names) if g.other_user_names else "-"
         lines.append(
-            f"| {g.index} | {g.name} | {g.mem_used_mb}/{g.mem_total_mb} | {g.util_pct} | {g.processes} | {mark} |"
+            f"| {g.index} | {g.name} | {g.mem_used_mb}/{g.mem_total_mb} | "
+            f"{g.util_pct} | {g.processes} | {other} | {mark} |"
         )
     lines.append("")
     lines.append("## Runs")
     lines.append("")
-    lines.append("| run_id | status | best | final | trend | gpu | next |")
-    lines.append("|--------|--------|------|-------|-------|----:|------|")
-    for r in sorted(state.runs.values(), key=lambda x: x.created_at):
+    lines.append("| # | run_id | status | best | final | gpu | started (CST) | finished (CST) | next |")
+    lines.append("|--:|--------|--------|------|-------|----:|---------------|----------------|------|")
+    for i, r in enumerate(sorted(state.runs.values(), key=lambda x: x.created_at), start=1):
         best = f"{r.metric.best:.4f}" if r.metric and r.metric.best is not None else "-"
         final = f"{r.metric.final:.4f}" if r.metric and r.metric.final is not None else "-"
         gpu = "-" if r.gpu is None else str(r.gpu)
+        started = r.started_at_cst or (format_cst(r.started_at) if r.started_at else "-")
+        finished = r.finished_at_cst or (format_cst(r.finished_at) if r.finished_at else "-")
         lines.append(
-            f"| `{r.run_id}` | {r.status} | {best} | {final} | {r.trend} | {gpu} | {r.next_action or '-'} |"
+            f"| {i} | `{r.run_id}` | {r.status} | {best} | {final} | {gpu} | "
+            f"{started} | {finished} | {r.next_action or '-'} |"
         )
     lines.append("")
     lines.append("## This tick")

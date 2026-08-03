@@ -86,8 +86,10 @@ class ExperimentSkill:
                 ),
                 "review_hint": (
                     "请人确认：目标指标、可调参数白名单、初始 seed。"
-                    "gpus 为空表示可用全部空闲 GPU（不固定卡）；若需限制再改 gpus 列表。"
-                    "批准后按此配置运行；运行中仅允许 whitelist 内 enqueue。"
+                    "gpus 为空表示在「对本用户可用」的空闲卡中交叉选卡（不锁死单卡；他人占用卡自动剔除）；"
+                    "若写 gpu N 仅作候选子集，他人占用时仍会剔除。"
+                    "批准后按此配置运行；运行中仅允许 whitelist 内 enqueue，且探索需优于 baseline；"
+                    "同方向连续失败 ≥3 次须换方向。"
                 ),
             },
         }
@@ -121,7 +123,9 @@ class ExperimentSkill:
             ToolSpec("aea_run_tick", "Session wakeup / ops tick for this experiment plan."),
             ToolSpec(
                 "aea_enqueue",
-                "Enqueue whitelist overrides from a parent run when queue has capacity. "
+                "Enqueue whitelist overrides expected to beat / not worsen baseline or global best. "
+                "Rejects absurd values and directions with ≥3 consecutive metric regressions "
+                "(reason=direction_exhausted — must change knobs/logic). "
                 "Replaces pending queued siblings from the same parent.",
             ),
             ToolSpec("aea_report", "Generate session report."),
@@ -183,9 +187,34 @@ class ExperimentSkill:
             f"- whitelist: {cfg.get('whitelist')}",
             f"- gpus: {cfg.get('gpus')}",
         ]
+        # Multi-run comparison table
+        if store.state_path.exists():
+            try:
+                from aea.campaign import Objective
+                from aea.run_compare import build_run_comparison, render_comparison_markdown
+                from aea.state import CampaignState
+
+                state = CampaignState.from_dict(json.loads(store.state_path.read_text(encoding="utf-8")))
+                obj_cfg = cfg.get("objective") or {}
+                objective = Objective(
+                    primary_metric=str(obj_cfg.get("primary_metric") or "score"),
+                    higher_is_better=bool(obj_cfg.get("higher_is_better", True)),
+                )
+                compare = build_run_comparison(state, objective=objective)
+                lines += ["", render_comparison_markdown(compare)]
+                if state.explore_dirs:
+                    lines += [
+                        "### Explore directions",
+                        "```json",
+                        json.dumps(state.explore_dirs, ensure_ascii=False, indent=2),
+                        "```",
+                        "",
+                    ]
+            except Exception as exc:  # noqa: BLE001
+                lines += ["", f"_comparison unavailable: {exc}_", ""]
         status = store.dir / "status.md"
         if status.exists():
-            lines += ["", "### Latest status.md", "```", status.read_text(encoding="utf-8")[:6000], "```"]
+            lines += ["", "### Latest status.md", "```", status.read_text(encoding="utf-8")[:4000], "```"]
         return "\n".join(lines) + "\n"
 
 
@@ -323,7 +352,10 @@ def _propose_gpus(nl: str) -> tuple[list[int], str]:
     # Default / auto / idle: empty allowlist => runtime uses all detected GPUs.
     if re.search(r"自动|auto\s*gpu|空闲|全部|any\s*gpu|all\s*gpu", nl, re.I):
         return [], "NL asked auto/all/idle GPUs — empty allowlist means any idle GPU"
-    return [], "gpus not pinned — empty allowlist means any idle GPU at launch time"
+    return [], (
+        "gpus not pinned — empty allowlist means any idle GPU available to this user "
+        "(other users' cards auto-excluded; sessions may share the pool)"
+    )
 
 
 def _persist_exp_config(store: SessionStore, cfg: dict[str, Any]) -> None:

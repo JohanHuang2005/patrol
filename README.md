@@ -20,6 +20,7 @@ CLI 调试：
 ./scripts/aea.sh run tick --session <id>
 ./scripts/aea.sh run resume --session <id>
 ./scripts/aea.sh report --session <id>
+./scripts/aea.sh records cleanup                 # dry-run；加 --apply 执行
 ```
 
 ## 主目录

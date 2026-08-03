@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from aea.campaign import LaunchBlock
+from aea.naming import queue_run_id
 from aea.state import CampaignState, MetricSnapshot, RunRecord, RunStatus
 
 
@@ -16,9 +17,9 @@ def enqueue_launch(
     label: str | None = None,
     explored_from: str | None = None,
 ) -> RunRecord:
-    run_id = f"queued_{int(time.time())}_{block.slug}_{block.variant}_s{block.seed}"
+    run_id = queue_run_id(block)
     while run_id in state.runs:
-        run_id = f"{run_id}_x"
+        run_id = f"{run_id}_{int(time.time()) % 10000}"
     rec = RunRecord(
         run_id=run_id,
         status="queued",
@@ -50,6 +51,7 @@ def attach_existing(
         gpu=gpu,
         next_action="monitor",
     )
+    rec.mark_started()
     state.runs[run_id] = rec
     return rec
 
@@ -98,7 +100,7 @@ def mark_launched(state: CampaignState, rec: RunRecord, *, gpu: int, tmux: str, 
     rec.tmux_session = tmux
     rec.run_dir = run_dir
     rec.next_action = "monitor"
-    rec.updated_at = time.time()
+    rec.mark_started()
     state.launched_runs += 1
 
 
@@ -142,3 +144,5 @@ def set_status(rec: RunRecord, status: RunStatus, *, reason: str | None = None, 
     if next_action:
         rec.next_action = next_action
     rec.updated_at = time.time()
+    if status in ("done", "failed", "stalled", "skipped"):
+        rec.mark_finished()

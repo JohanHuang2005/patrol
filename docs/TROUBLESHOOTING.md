@@ -6,15 +6,17 @@
 
 **Causes**:
 - All GPUs busy or fail idle heuristic (util/mem/procs).
-- Empty `gpus` allowlist scans all cards; none pass `gpu.is_idle`.
+- Cards listed under `excluded_other_user` (other Linux users' compute apps) — AEA will never launch there.
+- Empty `gpus` allowlist scans usable cards for **this user**; none pass `gpu.is_idle`.
 
 **Actions**:
-1. Check GPU table in `status.md`.
+1. Check GPU table + `excluded_other_user` in `status.md`.
 2. Tune env (see [DEPLOY.md](DEPLOY.md#gpu-策略)):
    - `AEA_GPU_IDLE_MEM_MB` (default 8000)
    - `AEA_GPU_IDLE_UTIL` (default 50)
    - `AEA_GPU_IDLE_MIN_FREE_MB` (default 4000)
-3. Pin cards: revise plan / NL `gpu 0` before approve.
+   - `AEA_GPU_OWNER_USER` if login detection is wrong
+3. Prefer subset: NL `gpu 0` before approve (still excluded if other user occupies it).
 4. Dry run: NL `干跑` / `dry_launch true` — no real GPU needed.
 
 ## Enqueue backpressure / stale queue
@@ -30,6 +32,31 @@
 2. If backpressure, wait for tick to launch or runs to finish before more enqueue.
 3. Tune `AEA_MAX_QUEUE_DEPTH` if you want more parallel pending configs per GPU slot.
 
+## File name too long (run_dir / variant chain)
+
+**Symptom**: `patrol.log` shows `tick_error` / `[Errno 36] File name too long` when creating `examples/*/runs/...`.
+
+**Cause**: Old explore logic appended `_e{timestamp}` to the parent `variant` each enqueue, so `run_dir` grew without bound.
+
+**Fix (v0.2+)**: `src/aea/naming.py` — each explore gets a **short hash variant** (`x` + 8 hex from overrides), never chains parent names; `run_dir` basename capped (~180 chars).
+
+**Actions**:
+1. Pull latest code before resuming long campaigns.
+2. Old sessions with long queued run_ids may need a fresh plan/session to continue explore.
+
+## Stalled false positive / false negative
+
+**Symptom**: Run marked `stalled` while training is still writing logs (false positive), or stays `running` while hung with frozen logs (false negative).
+
+**Current rule** (`monitor.py`):
+- `quiet`: only metrics stale ≥ `quiet_sec` (process may still be alive).
+- `stalled`: metrics **and** filesystem activity (`train.log` / `metrics.jsonl` / `status.json` mtime) both stale ≥ `stall_sec`.
+- If activity resumes after a false stall, status recovers to `running`.
+
+**Actions**:
+1. Tune `explore.quiet_sec` / `explore.stall_sec` in campaign / plan if epochs are naturally long.
+2. Ensure the training script keeps appending to `train.log` or `metrics.jsonl` during long steps.
+
 ## Pi patrol timeout
 
 **Symptom**: `transcript.jsonl` event `pi_timeout`; `patrol.log` incomplete.
@@ -41,17 +68,32 @@
 
 ## `aea enqueue` rejected
 
-**Symptom**: CLI returns `ok: false`, hint `check decisions.jsonl`.
+**Symptom**: CLI returns `ok: false`, hint `check decisions.jsonl` / `events.jsonl`.
 
 **Common reasons** (`decisions.jsonl`):
 - `no_whitelist_overrides` — key not in explore whitelist.
 - `already_explored` — duplicate override set from same parent.
+- `direction_exhausted` — same override-key direction worsened primary metric ≥3 times; **change knobs/logic**.
+- `sanity_bounds:…` — absurd numeric value (e.g. huge `batch_size`).
 - `max_llm_calls` / `max_runs` — budget exhausted.
+- `queue_backpressure:…` — too many pending queued launches.
 
 **Actions**:
-1. Read `decisions.jsonl` for exact reason.
-2. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
-3. Wait for GPU — enqueue respects queue depth; only launch needs idle GPU.
+1. Read `decisions.jsonl` or `events.jsonl` for exact reason.
+2. If `direction_exhausted`, enqueue a **different key set** (see ops digest `direction_exhausted` / briefing 换方向).
+3. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
+4. Wait for GPU — enqueue respects queue depth; only launch needs idle GPU.
+
+## Records 目录膨胀
+
+**Symptom**: `records/<session>/` 文件过多 / `patrol.log` 过大。
+
+**Actions**:
+```bash
+aea records cleanup                 # dry-run
+aea records cleanup --apply         # 删除过期/失败/dry session；裁剪日志
+```
+默认不碰 `running` session。新 session 默认写精简布局（`events.jsonl` + `status.md` 等）；旧 session 仍可 `report` / `status`。
 
 ## `token_usage_summary.json` missing or empty
 

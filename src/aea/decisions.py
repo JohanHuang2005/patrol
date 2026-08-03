@@ -5,12 +5,22 @@ import time
 from pathlib import Path
 from typing import Any
 
-from aea.campaign import CampaignSpec, LaunchBlock
 from aea.budgets import effective_budgets
+from aea.campaign import CampaignSpec, LaunchBlock
+from aea.events import append_event
+from aea.explore import (
+    DIRECTION_FAIL_LIMIT,
+    check_sanity,
+    direction_exhausted,
+    direction_key,
+    reference_metric,
+)
 from aea.gpu import resolve_gpu_allowlist
 from aea.guardrails import filter_whitelist_overrides
+from aea.naming import explore_variant
 from aea.queue import append_jsonl, enqueue_launch, pending_queue_count, supersede_queued_from_parent
 from aea.state import CampaignState, RunRecord
+from aea.timefmt import format_cst
 
 
 def max_queue_depth(spec: CampaignSpec) -> int:
@@ -66,6 +76,22 @@ def maybe_stop(state: CampaignState, spec: CampaignSpec) -> None:
         state.stopped_reason = "max_wall_hours"
 
 
+def _log_decision(decisions_path: Path, row: dict[str, Any]) -> None:
+    row = {**row, "ts": row.get("ts") or time.time()}
+    row.setdefault("ts_cst", format_cst(float(row["ts"])))
+    append_jsonl(decisions_path, row)
+    # Unified events log (new sessions); ignore if parent missing
+    try:
+        append_event(
+            decisions_path.parent,
+            kind="decision",
+            payload={k: v for k, v in row.items() if k not in ("ts", "ts_cst", "ts_iso")},
+            ts=float(row["ts"]),
+        )
+    except OSError:
+        pass
+
+
 def enqueue_from_pi(
     *,
     state: CampaignState,
@@ -78,10 +104,9 @@ def enqueue_from_pi(
     """Pi skill path: apply whitelist overrides and enqueue a child run."""
     ok, reason = budget_allows_enqueue(state, spec)
     if not ok:
-        append_jsonl(
+        _log_decision(
             decisions_path,
             {
-                "ts": time.time(),
                 "run_id": from_run_id,
                 "action": "skip",
                 "reason": reason,
@@ -92,10 +117,9 @@ def enqueue_from_pi(
 
     ok, reason = queue_allows_enqueue(state, spec)
     if not ok:
-        append_jsonl(
+        _log_decision(
             decisions_path,
             {
-                "ts": time.time(),
                 "run_id": from_run_id,
                 "action": "skip",
                 "reason": reason,
@@ -112,14 +136,49 @@ def enqueue_from_pi(
     base = LaunchBlock.from_dict(rec.launch) if rec.launch else _default_block_from_attach(rec, spec)
     allowed = filter_whitelist_overrides(overrides, spec.explore.whitelist)
     if not allowed:
-        append_jsonl(
+        _log_decision(
             decisions_path,
             {
-                "ts": time.time(),
                 "run_id": from_run_id,
                 "action": "reject",
                 "reason": "no_whitelist_overrides",
                 "overrides": overrides,
+                "backend": "pi",
+            },
+        )
+        return None
+
+    sanity = check_sanity(allowed)
+    if sanity:
+        _log_decision(
+            decisions_path,
+            {
+                "run_id": from_run_id,
+                "action": "reject",
+                "reason": sanity,
+                "overrides": allowed,
+                "hint": "absurd value rejected; pick a sane override within typical training ranges",
+                "backend": "pi",
+            },
+        )
+        return None
+
+    direction = direction_key(allowed)
+
+    if direction_exhausted(state, direction):
+        _log_decision(
+            decisions_path,
+            {
+                "run_id": from_run_id,
+                "action": "skip",
+                "reason": "direction_exhausted",
+                "direction": direction,
+                "limit": DIRECTION_FAIL_LIMIT,
+                "overrides": allowed,
+                "hint": (
+                    f"direction `{direction}` worsened primary metric "
+                    f"≥{DIRECTION_FAIL_LIMIT} times in a row — change knobs / logic"
+                ),
                 "backend": "pi",
             },
         )
@@ -133,10 +192,9 @@ def enqueue_from_pi(
         and _child_has_explore_overrides(r, allowed)
         for r in state.runs.values()
     ):
-        append_jsonl(
+        _log_decision(
             decisions_path,
             {
-                "ts": time.time(),
                 "run_id": from_run_id,
                 "action": "skip",
                 "reason": "already_explored",
@@ -148,10 +206,9 @@ def enqueue_from_pi(
 
     superseded = supersede_queued_from_parent(state, from_run_id)
     if superseded:
-        append_jsonl(
+        _log_decision(
             decisions_path,
             {
-                "ts": time.time(),
                 "run_id": from_run_id,
                 "action": "supersede",
                 "cancelled_run_ids": superseded,
@@ -162,25 +219,29 @@ def enqueue_from_pi(
 
     new_block = LaunchBlock.from_dict(base.to_dict())
     new_block.overrides = _merge_overrides(new_block.overrides, allowed)
-    new_block.variant = f"{base.variant}_e{int(time.time()) % 100000}"
+    new_block.variant = explore_variant(allowed, salt=from_run_id)
     new_block.tags = list(dict.fromkeys([*(base.tags or []), "aea-explore", "pi"]))
 
+    ref = reference_metric(state, spec)
     child = enqueue_launch(
         state,
         new_block,
         label=f"explore_from:{rec.label}",
         explored_from=from_run_id,
     )
+    child.explore_direction = direction
+    child.reference_metric = ref
     state.llm_calls += 1
-    append_jsonl(
+    _log_decision(
         decisions_path,
         {
-            "ts": time.time(),
             "run_id": from_run_id,
             "trigger": "pi_enqueue",
             "backend": "pi",
             "hypothesis": hypothesis,
             "overrides": allowed,
+            "direction": direction,
+            "reference_metric": ref,
             "action": "enqueue",
             "child_run_id": child.run_id,
         },

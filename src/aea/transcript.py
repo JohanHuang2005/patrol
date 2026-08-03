@@ -1,12 +1,24 @@
-"""Full transcript logging — no truncation of stored content."""
+"""Transcript / event logging — dual-write to events.jsonl; legacy transcript optional."""
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Any
 
+from aea.events import append_event as append_unified_event
 from aea.session import SessionStore
+from aea.timefmt import format_cst
+
+
+def _verbose_records() -> bool:
+    return str(os.environ.get("AEA_VERBOSE_RECORDS", "0")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
 
 def append_event(
@@ -28,8 +40,10 @@ def append_event(
         blob_ref = str(blob_path)
         body = content[:2000] + f"\n\n[full content -> {blob_ref}]"
 
+    ts = time.time()
     row: dict[str, Any] = {
-        "ts": time.time(),
+        "ts": ts,
+        "ts_cst": format_cst(ts),
         "role": role,
         "type": event_type,
         "content": body,
@@ -38,7 +52,23 @@ def append_event(
         row["meta"] = meta
     if blob_ref:
         row["blob"] = blob_ref
-    store.append_jsonl(store.transcript_path, row)
+
+    # Always write compact unified events
+    append_unified_event(
+        store.dir,
+        kind="transcript",
+        payload={
+            "role": role,
+            "type": event_type,
+            "content": body[:4000] + ("…" if len(body) > 4000 else ""),
+            "meta": meta or {},
+            "blob": blob_ref,
+        },
+        ts=ts,
+    )
+    # Legacy full transcript only in verbose mode
+    if _verbose_records():
+        store.append_jsonl(store.transcript_path, row)
 
 
 def archive_text(store: SessionStore, name: str, content: str) -> Path:

@@ -217,6 +217,56 @@ def train_log_suggests_failed(run_dir: Path) -> bool:
     return suggests_failed(run_dir)
 
 
+def _activity_mtime(run_dir: Path) -> float | None:
+    """Latest mtime among train.log / metrics / status sidecars (process liveness proxy)."""
+    latest: float | None = None
+    for name in ("train.log", "metrics.jsonl", "status.json", "run_state.json", "result_summary.json"):
+        path = run_dir / name
+        if not path.exists():
+            continue
+        try:
+            mt = path.stat().st_mtime
+        except OSError:
+            continue
+        latest = mt if latest is None else max(latest, mt)
+    if latest is not None:
+        return latest
+    # Fall back to any nested train.log / metrics.jsonl
+    for pattern in ("**/train.log", "**/metrics.jsonl"):
+        for path in run_dir.glob(pattern):
+            try:
+                mt = path.stat().st_mtime
+            except OSError:
+                continue
+            latest = mt if latest is None else max(latest, mt)
+    return latest
+
+
+def _should_mark_stalled(
+    *,
+    metric_age: float,
+    activity_age: float | None,
+    alive: bool | None,
+    stall_sec: float,
+) -> bool:
+    """Stall only when metrics AND filesystem activity are both stale.
+
+    - False positive fix: long epochs with no new metric rows but live train.log → not stalled.
+    - False negative fix: process still listed alive but log+metrics frozen → stalled (hung).
+    - Unknown pid: treat like hung only when activity is also stale for stall_sec.
+    """
+    if metric_age < stall_sec:
+        return False
+    # Recent log/status writes prove the job is still making progress.
+    if activity_age is not None and activity_age < stall_sec:
+        return False
+    # Alive-or-unknown with no FS activity for stall_sec → hung / abandoned.
+    if alive is True or alive is None:
+        return True
+    # alive is False is handled earlier as done/failed; keep defensive True.
+    return True
+
+
 def classify_run(
     rec: RunRecord,
     *,
@@ -256,45 +306,64 @@ def classify_run(
     failed = suggests_failed(run_dir)
     done = suggests_done(run_dir)
     alive = process_alive(rec.pid)
+    activity_mtime = _activity_mtime(run_dir)
+    activity_age = (now - activity_mtime) if activity_mtime is not None else None
 
     if failed and rec.status not in ("failed",):
         rec.status = "failed"
         rec.terminal_reason = "sidecar_or_log_failure"
         rec.next_action = "explore"
+        rec.mark_finished(now)
         return "failed"
 
     if done and rec.status not in ("done", "failed"):
         rec.status = "done"
         rec.terminal_reason = "sidecar_or_log_done"
         rec.next_action = "explore"
+        rec.mark_finished(now)
         return "run_finished"
 
     last_m = rec.last_metric_at or (snap.updated_at if snap else rec.updated_at)
-    age = now - float(last_m)
+    metric_age = now - float(last_m)
     if alive is False and rec.status in ("running", "quiet"):
         if snap and snap.primary is not None:
             rec.status = "done"
             rec.terminal_reason = "process_exited"
             rec.next_action = "explore"
+            rec.mark_finished(now)
             return "run_finished"
         rec.status = "failed"
         rec.terminal_reason = "process_dead"
         rec.next_action = "explore"
+        rec.mark_finished(now)
         return "failed"
 
-    if rec.status in ("running", "quiet") and age >= spec.explore.stall_sec:
+    if rec.status in ("running", "quiet") and _should_mark_stalled(
+        metric_age=metric_age,
+        activity_age=activity_age,
+        alive=alive,
+        stall_sec=float(spec.explore.stall_sec),
+    ):
         rec.status = "stalled"
-        rec.terminal_reason = f"no_metric_update_{int(age)}s"
+        act = f"{int(activity_age)}s" if activity_age is not None else "none"
+        rec.terminal_reason = f"no_metric_update_{int(metric_age)}s_no_fs_activity_{act}"
         rec.next_action = "explore"
+        rec.mark_finished(now)
         return "stalled"
 
-    if rec.status == "running" and age >= spec.explore.quiet_sec:
+    if rec.status == "running" and metric_age >= spec.explore.quiet_sec:
         rec.status = "quiet"
         rec.next_action = "watch"
         return ""
 
-    if rec.status == "quiet" and age < spec.explore.quiet_sec:
+    if rec.status == "quiet" and metric_age < spec.explore.quiet_sec:
         rec.status = "running"
+
+    # Recover from a previous false stall when activity resumes.
+    if rec.status == "stalled" and activity_age is not None and activity_age < spec.explore.quiet_sec:
+        rec.status = "running"
+        rec.terminal_reason = None
+        rec.next_action = "monitor"
 
     if rec.status in ("quiet", "running") and _is_plateau(rec, spec):
         return "plateau"

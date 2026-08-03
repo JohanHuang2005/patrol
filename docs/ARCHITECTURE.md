@@ -61,21 +61,44 @@ flowchart TB
 
 ## Audit trail (`records/<session_id>/`)
 
+Lean layout for **new** sessions (old sessions remain readable):
+
 | File | Purpose |
 |------|---------|
+| `meta.json` | Session status, wakeups, Beijing-time created/updated |
 | `plan.json` / `plan.md` | Approved plan snapshot |
 | `campaign.from_plan.yaml` | Internal run spec (frozen at approve) |
-| `state.json` | Run queue, metrics snapshots, frozen budgets |
-| `ticks.jsonl` | Per-tick GPU/actions log |
-| `decisions.jsonl` | Pi enqueue/skip/reject audit |
-| `transcript.jsonl` | Session events |
-| `changes/` | Plan/tick/whitelist_expand snapshots |
-| `token_usage_summary.json` | Always present after tick/report |
+| `state.json` | Runs (id/status/gpu/metrics/started/finished CST), queue, frozen budgets, explore_dirs |
+| `events.jsonl` | Unified tick / decision / transcript / change events (Beijing `ts_cst`) |
+| `status.md` | Human-readable latest snapshot (from state + GPUs) |
+| `decisions.jsonl` | Enqueue skip/reject audit (dual-write; also in events) |
+| `report.md` | On-demand via `aea report` (includes run×metric comparison table) |
+| `token_usage_summary.json` | Token totals after tick/report |
+
+Optional / verbose (`AEA_VERBOSE_RECORDS=1`): `ticks.jsonl`, `transcript.jsonl`, `changes/`, bulky summaries.
+Rolling: `think/patrol_briefing_*.md` keeps last `AEA_KEEP_THINK` (default 5).
+
+Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sessions).
+
+### GPU ownership
+
+- Boundary is **this Linux user vs others** (`AEA_GPU_OWNER_USER`, default login/`USER`).
+- GPUs with other users' compute apps → `excluded_other_user`, never launched on.
+- Empty `gpus` = share idle pool among this user's sessions (not one-session-one-card lock).
+
+### Explore constraints
+
+- Same override-key **direction** with ≥3 consecutive primary-metric regressions → enqueue skip `direction_exhausted`.
+- Absurd numeric overrides rejected via sanity bounds (`sanity_bounds:…`).
 
 ## Config change channels (guardrails)
 
-1. **Running explore**: `aea enqueue --override key=value` — keys must be in explore whitelist.
-2. **Whitelist expansion**: `aea plan revise` while `status=running` — new keys auto-applied if ⊆ `project_whitelist_full`; logged to `changes/`.
+1. **Running explore**: `aea enqueue --override key=value` — keys must be in explore whitelist; subject to direction/sanity checks.
+2. **Whitelist expansion**: `aea plan revise` while `status=running` — new keys auto-applied if ⊆ `project_whitelist_full`; logged to events (or `changes/` if verbose).
 3. **Patrol mode**: Pi sets `AEA_PATROL=1` + `AEA_PROJECT_ROOT`; file read sandboxed to project root.
 
 No other path should mutate training hyperparameters.
+
+## Timezone
+
+User-visible times (`status.md`, `report.md`, events, meta CST fields) use **Asia/Shanghai** (`YYYY-MM-DD HH:mm:ss CST`). Internal fields may keep unix epoch.

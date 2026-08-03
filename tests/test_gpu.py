@@ -1,10 +1,8 @@
-"""Tests for GPU idle heuristics (no nvidia-smi required)."""
+"""Tests for GPU idle heuristics and other-user exclusion (no nvidia-smi required)."""
 
 from __future__ import annotations
 
-import os
-
-from aea.gpu import GpuInfo, idle_mem_threshold_mb, idle_util_threshold_pct, pick_idle_gpu
+from aea.gpu import GpuInfo, idle_mem_threshold_mb, idle_util_threshold_pct, pick_idle_gpu, resolve_gpu_allowlist
 
 
 def test_idle_low_util_high_free():
@@ -27,6 +25,21 @@ def test_busy_low_free_high_util():
     assert g.is_idle is False
 
 
+def test_blocked_by_other_user_never_idle():
+    g = GpuInfo(
+        index=0,
+        name="t",
+        mem_total_mb=81920,
+        mem_used_mb=100,
+        util_pct=0,
+        processes=1,
+        other_user_procs=1,
+        other_user_names=["alice"],
+        blocked_by_other_user=True,
+    )
+    assert g.is_idle is False
+
+
 def test_env_thresholds(monkeypatch):
     monkeypatch.setenv("AEA_GPU_IDLE_MEM_MB", "500")
     monkeypatch.setenv("AEA_GPU_IDLE_UTIL", "5")
@@ -43,6 +56,46 @@ def test_pick_idle_gpu_mock(monkeypatch):
     monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0, g1])
     assert pick_idle_gpu([0, 1]) == 0
     assert pick_idle_gpu([1]) is None
+
+
+def test_exclude_other_user_from_allowlist_and_pick(monkeypatch):
+    """Other-user cards are removed; same-user idle cards remain shareable."""
+    g0 = GpuInfo(
+        index=0,
+        name="other",
+        mem_total_mb=81920,
+        mem_used_mb=100,
+        util_pct=0,
+        processes=1,
+        other_user_procs=1,
+        other_user_names=["bob"],
+        blocked_by_other_user=True,
+    )
+    g1 = GpuInfo(index=1, name="mine-idle", mem_total_mb=81920, mem_used_mb=200, util_pct=1, processes=0)
+    g2 = GpuInfo(index=2, name="mine-busy", mem_total_mb=81920, mem_used_mb=70000, util_pct=90, processes=1)
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0, g1, g2])
+    monkeypatch.setenv("AEA_GPU_ALLOW_OTHER_USER", "0")
+
+    assert resolve_gpu_allowlist([]) == [1, 2]
+    assert resolve_gpu_allowlist([0, 1]) == [1]  # 0 dropped
+    assert pick_idle_gpu([]) == 1
+    # Cross-session style: reserved only within one session — GPU1 free for another pick if not reserved
+    assert pick_idle_gpu([], reserved={1}) is None
+
+
+def test_allow_other_user_env(monkeypatch):
+    g0 = GpuInfo(
+        index=0,
+        name="other",
+        mem_total_mb=81920,
+        mem_used_mb=100,
+        util_pct=0,
+        processes=1,
+        other_user_procs=1,
+        blocked_by_other_user=False,  # as query_gpus would set when allow=1
+    )
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0])
+    assert pick_idle_gpu([]) == 0
 
 
 def test_dry_launch_nl_parsing():

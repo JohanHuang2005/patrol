@@ -51,6 +51,7 @@ class ScheduleSpec:
 
 
 from aea.defaults import DEFAULT_SESSION_BUDGETS
+from aea.timefmt import format_cst
 
 
 @dataclass
@@ -194,9 +195,17 @@ class SessionMeta:
     wakeups: int = 0
     failures: int = 0
     stopped_reason: str | None = None
+    created_at_cst: str | None = None
+    updated_at_cst: str | None = None
+    approved_at_cst: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d["created_at_cst"] = self.created_at_cst or format_cst(self.created_at)
+        d["updated_at_cst"] = self.updated_at_cst or format_cst(self.updated_at)
+        if self.approved_at is not None:
+            d["approved_at_cst"] = self.approved_at_cst or format_cst(self.approved_at)
+        return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SessionMeta:
@@ -227,14 +236,14 @@ class SessionStore:
         return store
 
     def ensure(self) -> None:
-        for sub in (
-            self.dir,
-            self.dir / "plan_history",
-            self.dir / "changes",
-            self.dir / "transcript_blobs",
-            self.dir / "think",
-        ):
-            sub.mkdir(parents=True, exist_ok=True)
+        # Lean layout: only create the session root eagerly.
+        # Optional dirs (think/, changes/, plan_history/, transcript_blobs/) are lazy.
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def ensure_subdir(self, name: str) -> Path:
+        path = self.dir / name
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
     @property
     def brief_path(self) -> Path:
@@ -304,7 +313,8 @@ class SessionStore:
         self.plan_md_path.write_text(plan.to_markdown(), encoding="utf-8")
         self.save_schedule(plan.schedule)
         if snapshot:
-            hist = self.dir / "plan_history" / f"v{plan.version}_{int(time.time())}.json"
+            hist_dir = self.ensure_subdir("plan_history")
+            hist = hist_dir / f"v{plan.version}_{int(time.time())}.json"
             hist.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def load_meta(self) -> SessionMeta | None:
@@ -315,6 +325,11 @@ class SessionStore:
     def save_meta(self, meta: SessionMeta) -> None:
         self.ensure()
         meta.updated_at = time.time()
+        meta.updated_at_cst = format_cst(meta.updated_at)
+        if meta.created_at and not meta.created_at_cst:
+            meta.created_at_cst = format_cst(meta.created_at)
+        if meta.approved_at is not None:
+            meta.approved_at_cst = format_cst(meta.approved_at)
         self.meta_path.write_text(
             json.dumps(meta.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )

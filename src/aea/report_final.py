@@ -4,22 +4,27 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 
+from aea.events import count_events, events_path
 from aea.session import SessionStore
 from aea.skills import get_skill
+from aea.timefmt import format_cst
 
 
 def generate_report(store: SessionStore) -> dict[str, str]:
     plan = store.load_plan()
     meta = store.load_meta()
     sch = store.load_schedule()
+    created = format_cst(meta.created_at) if meta else "-"
+    updated = format_cst(meta.updated_at) if meta else "-"
     lines = [
         f"# AEA Session Report — `{store.session_id}`",
         "",
-        f"- generated_at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- generated_at: {format_cst()}",
         f"- status: {meta.status if meta else '?'}",
+        f"- created_at: {created}",
+        f"- updated_at: {updated}",
         f"- wakeups: {meta.wakeups if meta else 0}",
         f"- failures: {meta.failures if meta else 0}",
         f"- stopped_reason: {meta.stopped_reason if meta else None}",
@@ -33,7 +38,7 @@ def generate_report(store: SessionStore) -> dict[str, str]:
         "## Schedule",
         f"- initial: {sch.initial_interval_sec}s",
         f"- current: {sch.current_interval_sec}s",
-        f"- next_wake_at: {sch.next_wake_at}",
+        f"- next_wake_at: {format_cst(sch.next_wake_at) if sch.next_wake_at else '-'}",
         f"- adjust_log: {json.dumps(sch.adjust_log[-10:], ensure_ascii=False)}",
         "",
     ]
@@ -45,17 +50,15 @@ def generate_report(store: SessionStore) -> dict[str, str]:
     if store.brief_path.exists():
         lines += ["## Brief", store.brief_path.read_text(encoding="utf-8"), ""]
 
-    # transcript summary counts
-    n_events = 0
-    if store.transcript_path.exists():
+    n_events = count_events(store.dir)
+    if n_events == 0 and store.transcript_path.exists():
         n_events = sum(1 for _ in store.transcript_path.open(encoding="utf-8"))
     n_changes = len(list((store.dir / "changes").glob("*.json"))) if (store.dir / "changes").exists() else 0
     lines += [
         "## Audit",
-        f"- transcript_events: {n_events}",
+        f"- events: {n_events} (`{events_path(store.dir)}`)",
         f"- change_files: {n_changes}",
-        f"- transcript_path: `{store.transcript_path}`",
-        f"- changes_dir: `{store.dir / 'changes'}`",
+        f"- decisions_jsonl: `{store.dir / 'decisions.jsonl'}`",
         "",
     ]
 
@@ -88,7 +91,6 @@ def _maybe_write_canvas(store: SessionStore, goal: str, status: str, n_events: i
         return None
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in store.session_id)[:60]
     path = dest_dir / f"aea-session-{safe}.canvas.tsx"
-    # Keep canvas minimal and valid against cursor/canvas SDK
     goal_lit = json.dumps(goal[:120], ensure_ascii=False)
     body = f'''import {{ H1, Stack, Stat, Grid, Text, Table }} from "cursor/canvas";
 
@@ -99,15 +101,16 @@ export default function AeaSessionReport() {{
       <Text tone="secondary">session {store.session_id}</Text>
       <Grid columns={{3}} gap={{12}}>
         <Stat label="status" value={json.dumps(status)} />
-        <Stat label="transcript events" value="{n_events}" />
+        <Stat label="events" value="{n_events}" />
         <Stat label="changes" value="{n_changes}" />
       </Grid>
       <Text>Goal: {{{goal_lit}}}</Text>
+      <Text tone="secondary">generated {format_cst()}</Text>
       <Table
         headers={{["artifact", "path"]}}
         rows={{[
           ["report.md", {json.dumps(str(store.report_path))}],
-          ["transcript", {json.dumps(str(store.transcript_path))}],
+          ["events.jsonl", {json.dumps(str(events_path(store.dir)))}],
           ["plan", {json.dumps(str(store.plan_md_path))}],
         ]}}
       />

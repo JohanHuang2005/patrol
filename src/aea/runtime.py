@@ -17,6 +17,18 @@ from aea.skills import get_skill
 from aea.transcript import append_event, archive_text
 from aea.changes import record_change
 from aea.guardrails import get_project_boundary
+from aea.timefmt import format_cst
+
+
+def _roll_think_dir(think_dir: Path, *, keep: int = 5) -> None:
+    if not think_dir.is_dir():
+        return
+    files = sorted(think_dir.glob("patrol_briefing_*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in files[keep:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
 
 def build_briefing(store: SessionStore) -> str:
@@ -27,7 +39,8 @@ def build_briefing(store: SessionStore) -> str:
         f"# Patrol briefing — session `{store.session_id}`",
         "",
         f"- status: `{meta.status if meta else '?'}`",
-        f"- next_wake_at: `{sch.next_wake_at}`",
+        f"- generated_at: `{format_cst()}`",
+        f"- next_wake_at: `{format_cst(sch.next_wake_at) if sch.next_wake_at else '-'}`",
         f"- current_interval_sec: `{sch.current_interval_sec or sch.initial_interval_sec}`",
         "",
         "## Goal",
@@ -96,6 +109,7 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
     brief_path = store.dir / "think" / f"patrol_briefing_{ts}.md"
     brief_path.parent.mkdir(parents=True, exist_ok=True)
     brief_path.write_text(briefing, encoding="utf-8")
+    _roll_think_dir(brief_path.parent, keep=int(os.environ.get("AEA_KEEP_THINK", "5")))
     append_event(
         store,
         role="system",
@@ -290,6 +304,9 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         "Do not use shell to change training config or project code.\n"
         "Do not read status.md or project source — ops digest is in the briefing.\n"
         "If any run has next=await_pi, call aea_enqueue with whitelist overrides from that parent.\n"
+        "Explore must aim to beat baseline / global best on the primary metric. "
+        "If digest lists `direction_exhausted`, you MUST change knobs/logic — do not keep the same key set.\n"
+        "Avoid absurd values (e.g. huge batch_size); sanity bounds may reject them.\n"
         "If a knob is missing from whitelist, call aea_plan_revise to propose expanding whitelist "
         "(subset of project contract only).\n"
         "Enqueue when queue has capacity (see digest `queue_len` / `queue_capacity`). "

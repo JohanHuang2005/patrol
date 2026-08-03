@@ -8,7 +8,8 @@ from aea.adapters.base import ExperimentAdapter
 from aea.adapters.generic import GenericAdapter
 from aea.campaign import CampaignSpec, LaunchBlock
 from aea.decisions import budget_allows_launch, enqueue_from_pi, maybe_stop
-from aea.gpu import pick_idle_gpu
+from aea.explore import record_explore_outcome
+from aea.gpu import gpus_excluded_other_user, pick_idle_gpu, query_gpus, resolve_gpu_allowlist
 from aea.monitor import refresh_all
 from aea.queue import attach_existing, enqueue_launch, mark_launched, pop_next_queued
 from aea.reports import write_tick_artifacts
@@ -75,6 +76,20 @@ class Engine:
         actions: list[dict[str, Any]] = []
         notes: list[str] = []
 
+        gpus = query_gpus()
+        excluded = gpus_excluded_other_user(gpus)
+        if excluded:
+            notes.append(f"excluded_other_user: {excluded} (other Linux users' compute apps)")
+        requested = list(self.spec.gpus or [])
+        if requested:
+            usable = set(resolve_gpu_allowlist(requested))
+            dropped = [i for i in requested if i not in usable]
+            if dropped:
+                notes.append(
+                    f"plan gpus {requested} but dropped {dropped} due to other-user occupancy "
+                    f"(remaining pool: {sorted(usable) or 'none'})"
+                )
+
         triggers = refresh_all(state, self.spec, resolve_run_dir=self._resolve_run_dir)
         for rid, trig in triggers:
             actions.append({"type": "trigger", "run_id": rid, "trigger": trig})
@@ -82,8 +97,19 @@ class Engine:
             if rec and rec.status in ("done", "failed", "stalled"):
                 if not (rec.next_action or "").startswith("enqueued:"):
                     rec.next_action = "await_pi"
+                outcome = record_explore_outcome(state, self.spec, rec)
+                if outcome:
+                    actions.append({"type": "explore_outcome", "run_id": rid, **outcome})
+                    if outcome.get("exhausted"):
+                        notes.append(
+                            f"direction_exhausted: `{outcome['direction']}` — Pi must change knobs/logic"
+                        )
 
-        reserved = {r.gpu for r in state.runs.values() if r.status in ("running", "quiet") and r.gpu is not None}
+        # Within this session: avoid double-booking a GPU already running here.
+        # Cross-session sharing is OK — other sessions' cards look busy via nvidia-smi idle heuristic.
+        reserved = {
+            r.gpu for r in state.runs.values() if r.status in ("running", "quiet") and r.gpu is not None
+        }
         while True:
             ok, reason = budget_allows_launch(state, self.spec)
             if not ok:
@@ -128,6 +154,7 @@ class Engine:
                 rec.status = "failed"
                 rec.terminal_reason = f"launch_failed: {result.message[-200:]}"
                 rec.next_action = "manual"
+                rec.mark_finished()
                 break
 
         if sync:
@@ -143,6 +170,7 @@ class Engine:
             report_dir=self.report_dir,
             tick_actions=actions,
             notes=notes,
+            gpus=gpus,
         )
 
     def enqueue(

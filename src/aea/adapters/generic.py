@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from aea.adapters.base import ExperimentAdapter, LaunchResult
+from aea.naming import run_dir_basename
 from aea.campaign import CampaignSpec, LaunchBlock
 from aea.contract import load_project_contract, render_command, validate_campaign_against_project
 
@@ -32,9 +33,7 @@ class GenericAdapter(ExperimentAdapter):
         self.project.runs_root.mkdir(parents=True, exist_ok=True)
 
     def launch(self, block: LaunchBlock, *, gpu: int, dry_run: bool = False) -> LaunchResult:
-        run_id = (
-            f"{block.slug}__{block.variant}__s{block.seed}__t{time.strftime('%Y%m%d-%H%M%S')}"
-        )
+        run_id = run_dir_basename(block)
         run_dir = self.project.runs_root / run_id
         run_dir.mkdir(parents=True, exist_ok=False)
         overrides_file = run_dir / "overrides.txt"

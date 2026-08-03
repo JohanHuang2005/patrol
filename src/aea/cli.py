@@ -115,6 +115,18 @@ def build_parser() -> argparse.ArgumentParser:
     sess = sub.add_parser("session", help="Session status")
     sess.add_argument("--session", required=True)
 
+    rec = sub.add_parser("records", help="Manage records/ sessions")
+    rec_sub = rec.add_subparsers(dest="records_cmd", required=True)
+    rc = rec_sub.add_parser("cleanup", help="Clean old/failed/dry sessions and bulky logs")
+    rc.add_argument("--apply", action="store_true", help="Actually delete/trim (default is dry-run)")
+    rc.add_argument("--max-age-days", type=float, default=30.0)
+    rc.add_argument("--no-failed", action="store_true")
+    rc.add_argument("--no-stopped", action="store_true")
+    rc.add_argument("--no-dry", action="store_true")
+    rc.add_argument("--no-trim-logs", action="store_true")
+    rc.add_argument("--patrol-log-max-mb", type=float, default=20.0)
+    rc.add_argument("--keep-think", type=int, default=5)
+
     return p
 
 
@@ -231,7 +243,8 @@ def main(argv: list[str] | None = None) -> int:
                         "session": store.session_id,
                         "from_run": args.from_run,
                         "overrides": overrides,
-                        "hint": "check decisions.jsonl for skip/reject reason",
+                        "hint": "check decisions.jsonl / events.jsonl for skip/reject reason "
+                        "(direction_exhausted, sanity_bounds, queue_backpressure, …)",
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -314,6 +327,27 @@ def main(argv: list[str] | None = None) -> int:
         store = _open_session(root, args.session)
         print(json.dumps(plan_get(store), ensure_ascii=False, indent=2))
         return 0
+
+    if args.cmd == "records":
+        from aea.records_cleanup import apply_cleanup, plan_cleanup
+
+        if args.records_cmd == "cleanup":
+            records_root = root / "records"
+            plan = plan_cleanup(
+                records_root,
+                dry_run=not bool(args.apply),
+                max_age_days=float(args.max_age_days),
+                include_failed=not bool(args.no_failed),
+                include_stopped=not bool(args.no_stopped),
+                include_dry=not bool(args.no_dry),
+                trim_logs=not bool(args.no_trim_logs),
+                patrol_log_max_mb=float(args.patrol_log_max_mb),
+                keep_think=int(args.keep_think),
+            )
+            out = apply_cleanup(records_root, plan)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        return 1
 
     return 1
 

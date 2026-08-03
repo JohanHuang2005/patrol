@@ -40,8 +40,9 @@ CLI（调试 / 自动化）：
 
 ## GPU 策略
 
-- `gpus: []`（默认）：启动时在**全部检测到的空闲 GPU** 中选卡。
-- `gpus: [0, 2]`：仅在指定卡中选空闲。
+- `gpus: []`（默认）：在**对本 Linux 用户可用**的空闲 GPU 中交叉选卡（多 session 共享池，不锁死单卡）。
+- `gpus: [0, 2]`：候选子集；若卡上有**他人** compute 进程仍会剔除并写入 notes / `excluded_other_user`。
+- 他人占用的卡永不 launch（除非 `AEA_GPU_ALLOW_OTHER_USER=1`）。
 - **干跑**：NL 含 `干跑` / `dry_launch true` / `dry run` → 不占 GPU。
 
 ## 默认预算（约 4 天长跑）
@@ -57,7 +58,7 @@ NL 可覆盖：`4天`、`72小时`、`长跑`；也可写 `max_runs=128` / `max_
 
 approve 后预算冻结在 `state.json` 的 `frozen_budgets`；**已 approve 的旧 session 不会自动变**，需新建 plan。
 
-### 空闲判定环境变量
+### GPU / 空闲判定环境变量
 
 共享集群 baseline 显存占用时，可调：
 
@@ -66,9 +67,23 @@ approve 后预算冻结在 `state.json` 的 `frozen_budgets`；**已 approve 的
 | `AEA_GPU_IDLE_MEM_MB` | 8000 | 无进程时 used mem 上限 |
 | `AEA_GPU_IDLE_UTIL` | 50 | util% 上限（且需满足 min free） |
 | `AEA_GPU_IDLE_MIN_FREE_MB` | 4000 | util 低时的最小空闲显存 |
-| `AEA_MAX_QUEUE_DEPTH` | `max(2, 2×GPU数)` | 排队深度上限，超出则 enqueue 背压 |
+| `AEA_GPU_OWNER_USER` | login / `$USER` | 「本人」用户名，用于剔除他人进程占用的卡 |
+| `AEA_GPU_ALLOW_OTHER_USER` | `0` | `1` 时不因他人进程剔除卡（不推荐） |
+| `AEA_MAX_QUEUE_DEPTH` | `max(2, 2×可用GPU数)` | 排队深度上限，超出则 enqueue 背压 |
+| `AEA_VERBOSE_RECORDS` | `0` | `1` 时写 ticks/transcript/changes 等完整审计 |
+| `AEA_KEEP_THINK` | `5` | 保留最近 N 份 patrol briefing |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
+
+## Records 清理
+
+```bash
+./scripts/aea.sh records cleanup                 # dry-run 预览
+./scripts/aea.sh records cleanup --apply         # 执行删除/裁剪
+./scripts/aea.sh records cleanup --max-age-days 14 --apply
+```
+
+默认不删除 `status=running` 的 session；可裁剪过大的 `patrol.log` 与旧 `think/` briefing。
 
 ## Patrol 边界
 
