@@ -77,6 +77,8 @@ Lean layout for **new** sessions (old sessions remain readable):
 
 Optional / verbose (`AEA_VERBOSE_RECORDS=1`): `ticks.jsonl`, `transcript.jsonl`, `changes/`, bulky summaries.
 Rolling: `think/patrol_briefing_*.md` keeps last `AEA_KEEP_THINK` (default 5).
+Patrol ops digest includes `explore_history` (prior trial configs → metric/outcome/hypothesis)
+so Pi can condition new enqueues on what already failed or worked.
 
 Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sessions).
 

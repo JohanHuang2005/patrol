@@ -81,8 +81,9 @@
 **Actions**:
 1. Read `decisions.jsonl` or `events.jsonl` for exact reason.
 2. If `direction_exhausted`, enqueue a **different key set** (see ops digest `direction_exhausted` / briefing 换方向).
-3. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
-4. Wait for GPU — enqueue respects queue depth; only launch needs idle GPU.
+3. Check briefing `explore_history`: avoid repeating overrides that already `failed` / `worse`; fork from `global_best`.
+4. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
+5. Wait for GPU — enqueue respects queue depth; only launch needs idle GPU.
 
 ## Records 目录膨胀
 

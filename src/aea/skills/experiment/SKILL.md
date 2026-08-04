@@ -30,4 +30,6 @@ After `aea plan approve`, each wake calls Engine tick from a **session-generated
 - Empty `gpus` = share idle pool for this Linux user; other users' cards are excluded.
 - Explore via `aea_enqueue` must aim to beat baseline/global best; same-direction
   consecutive regressions ≥3 → `direction_exhausted` (change knobs).
+- Patrol briefing includes `explore_history`: prior configs (overrides + effective),
+  metrics/Δ, outcomes, and hypotheses — agent must use this before proposing new trials.
 - `aea report` includes a multi-run × multi-metric comparison table (Beijing time).

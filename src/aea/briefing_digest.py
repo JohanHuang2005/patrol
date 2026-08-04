@@ -3,14 +3,297 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from aea.decisions import max_queue_depth_for_gpus
-from aea.explore import DIRECTION_FAIL_LIMIT, exhausted_directions
+from aea.explore import DIRECTION_FAIL_LIMIT, baseline_run, exhausted_directions, metric_worse
 from aea.gpu import gpus_excluded_other_user, query_gpus, resolve_gpu_allowlist
 from aea.queue import pending_queue_count
 from aea.session import SessionStore, SkillRef
-from aea.state import CampaignState
+from aea.state import CampaignState, RunRecord
+
+# How many finished trials to keep in agent context (baseline/best always included).
+EXPLORE_HISTORY_LIMIT = 40
+HYPOTHESIS_MAX_CHARS = 160
+EFFECTIVE_CONFIG_MAX_KEYS = 16
+
+
+def _round_metric(val: float | None) -> float | None:
+    if val is None:
+        return None
+    return round(float(val), 6)
+
+
+def _load_hypotheses(store: SessionStore) -> dict[str, str]:
+    """Map child_run_id → hypothesis text from decisions.jsonl."""
+    path = store.dir / "decisions.jsonl"
+    if not path.exists():
+        return {}
+    out: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if row.get("action") != "enqueue":
+                continue
+            child = row.get("child_run_id")
+            hyp = row.get("hypothesis")
+            if child and hyp:
+                text = str(hyp).strip().replace("\n", " ")
+                if len(text) > HYPOTHESIS_MAX_CHARS:
+                    text = text[: HYPOTHESIS_MAX_CHARS - 1] + "…"
+                out[str(child)] = text
+    except OSError:
+        return {}
+    return out
+
+
+def _read_effective_config(rec: RunRecord, whitelist: list[str]) -> dict[str, Any] | None:
+    """Prefer result_summary.json config (merged defaults); whitelist-filtered."""
+    if not rec.run_dir:
+        return None
+    summary = Path(rec.run_dir) / "result_summary.json"
+    if not summary.exists():
+        return None
+    try:
+        data = json.loads(summary.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    cfg = data.get("config")
+    if not isinstance(cfg, dict):
+        return None
+    if whitelist:
+        keys = [k for k in whitelist if k in cfg][:EFFECTIVE_CONFIG_MAX_KEYS]
+        return {k: cfg[k] for k in keys}
+    # no whitelist — keep a small stable subset
+    keys = list(cfg.keys())[:EFFECTIVE_CONFIG_MAX_KEYS]
+    return {k: cfg[k] for k in keys}
+
+
+def _run_row_base(rec: RunRecord) -> dict[str, Any]:
+    return {
+        "run_id": rec.run_id,
+        "status": rec.status,
+        "best": _round_metric(rec.metric.best if rec.metric else None),
+        "final": _round_metric(rec.metric.final if rec.metric else None),
+        "trend": rec.trend,
+        "gpu": rec.gpu,
+        "started_at_cst": rec.started_at_cst,
+        "finished_at_cst": rec.finished_at_cst,
+        "direction": rec.explore_direction,
+        "next_action": rec.next_action or "-",
+    }
+
+
+def build_explore_history(
+    store: SessionStore,
+    state: CampaignState,
+    ref: SkillRef,
+    *,
+    limit: int = EXPLORE_HISTORY_LIMIT,
+) -> dict[str, Any]:
+    """Prior tuning / problem-solving record: configs + effects for the agent."""
+    cfg = ref.config or {}
+    objective = cfg.get("objective") or {}
+    higher = bool(objective.get("higher_is_better", True))
+    primary = objective.get("primary_metric") or "primary"
+    whitelist = [str(x) for x in (cfg.get("whitelist") or [])]
+    hypotheses = _load_hypotheses(store)
+
+    base = baseline_run(state)
+    baseline_best: float | None = None
+    if base and base.metric and base.metric.best is not None:
+        baseline_best = float(base.metric.best)
+
+    best_id: str | None = None
+    best_val: float | None = None
+    for rec in state.runs.values():
+        if not rec.metric or rec.metric.best is None:
+            continue
+        val = float(rec.metric.best)
+        if best_val is None:
+            best_val, best_id = val, rec.run_id
+        elif higher and val > best_val:
+            best_val, best_id = val, rec.run_id
+        elif not higher and val < best_val:
+            best_val, best_id = val, rec.run_id
+
+    def trial_entry(rec: RunRecord) -> dict[str, Any]:
+        overrides = list((rec.launch or {}).get("overrides") or [])
+        best = _round_metric(rec.metric.best if rec.metric else None)
+        delta = None
+        if best is not None and baseline_best is not None:
+            delta = _round_metric(float(best) - baseline_best)
+        outcome = "unknown"
+        if rec.status in ("failed", "stalled"):
+            outcome = "failed"
+        elif best is not None and baseline_best is not None:
+            outcome = (
+                "worse"
+                if metric_worse(value=float(best), reference=baseline_best, higher_is_better=higher)
+                else "better_or_equal"
+            )
+        elif rec.status == "done" and best is None:
+            outcome = "no_metric"
+        entry: dict[str, Any] = {
+            "run_id": rec.run_id,
+            "status": rec.status,
+            "overrides": overrides,
+            "direction": rec.explore_direction,
+            "parent": rec.explored_from,
+            "best": best,
+            "delta_vs_baseline": delta,
+            "outcome": outcome,
+            "finished_at_cst": rec.finished_at_cst,
+            "terminal_reason": rec.terminal_reason,
+        }
+        effective = _read_effective_config(rec, whitelist)
+        if effective:
+            entry["effective"] = effective
+        hyp = hypotheses.get(rec.run_id)
+        if hyp:
+            entry["hypothesis"] = hyp
+        if rec.reference_metric is not None:
+            entry["reference_at_enqueue"] = _round_metric(rec.reference_metric)
+        return entry
+
+    # Chronological finished trials (done/failed/stalled); keep skipped only if they had overrides
+    finished: list[RunRecord] = [
+        r
+        for r in state.runs.values()
+        if r.status in ("done", "failed", "stalled")
+    ]
+    finished.sort(key=lambda r: (r.finished_at or r.updated_at or r.created_at, r.created_at))
+
+    # Always retain baseline + global best; fill remaining slots with latest others
+    must_keep: set[str] = set()
+    if base:
+        must_keep.add(base.run_id)
+    if best_id:
+        must_keep.add(best_id)
+
+    if len(finished) <= limit:
+        selected = finished
+    else:
+        kept = [r for r in finished if r.run_id in must_keep]
+        rest = [r for r in finished if r.run_id not in must_keep]
+        # newest first for the remainder
+        rest.sort(key=lambda r: (r.finished_at or r.updated_at or r.created_at), reverse=True)
+        need = max(0, limit - len(kept))
+        selected = kept + list(reversed(rest[:need]))
+        selected.sort(key=lambda r: (r.finished_at or r.updated_at or r.created_at, r.created_at))
+
+    trials = [trial_entry(r) for r in selected]
+
+    baseline_block: dict[str, Any] | None = None
+    if base:
+        baseline_block = trial_entry(base)
+        baseline_block["role"] = "baseline"
+        if not baseline_block.get("overrides"):
+            baseline_block["note"] = (
+                "empty overrides = project default recipe; use `effective` as the anchor config"
+            )
+
+    global_best_block: dict[str, Any] | None = None
+    if best_id and best_id in state.runs:
+        gb = trial_entry(state.runs[best_id])
+        gb["role"] = "global_best"
+        global_best_block = gb
+
+    dir_stats: list[dict[str, Any]] = []
+    for direction, stats in sorted((state.explore_dirs or {}).items()):
+        st = stats or {}
+        dir_stats.append(
+            {
+                "direction": direction,
+                "trials": int(st.get("trials") or 0),
+                "consecutive_failures": int(st.get("consecutive_failures") or 0),
+                "last_best": _round_metric(st.get("last_best")),
+                "last_reference": _round_metric(st.get("last_reference")),
+                "last_worse": st.get("last_worse"),
+                "exhausted": int(st.get("consecutive_failures") or 0) >= DIRECTION_FAIL_LIMIT,
+            }
+        )
+
+    return {
+        "primary_metric": primary,
+        "higher_is_better": higher,
+        "baseline": baseline_block,
+        "global_best": global_best_block,
+        "trials": trials,
+        "n_trials_shown": len(trials),
+        "n_finished_total": len(finished),
+        "direction_stats": dir_stats,
+        "guidance": (
+            "Before enqueue: read trials (overrides/effective + best/delta/outcome + hypothesis). "
+            "Prefer forking from global_best (or baseline if best is baseline). "
+            "Do not repeat overrides that already failed or regressed vs baseline. "
+            "Interpret width/depth/lr relative to baseline.effective — not generic LLM defaults. "
+            "Empty baseline overrides mean project defaults; never assume width=2 is 'wider' without checking."
+        ),
+    }
+
+
+def format_explore_history_markdown(history: dict[str, Any]) -> str:
+    """Human/agent-readable table of prior configs → effects."""
+    lines = [
+        "#### Explore history (config → effect)",
+        str(history.get("guidance") or ""),
+        "",
+    ]
+    base = history.get("baseline") or {}
+    gb = history.get("global_best") or {}
+    metric = history.get("primary_metric") or "metric"
+    if base:
+        eff = base.get("effective") or {}
+        lines.append(
+            f"- **Baseline** `{base.get('run_id')}`: {metric}={base.get('best')} · "
+            f"overrides={base.get('overrides') or '[]'} · effective=`{json.dumps(eff, ensure_ascii=False)}`"
+        )
+    if gb and gb.get("run_id") != (base or {}).get("run_id"):
+        lines.append(
+            f"- **Global best** `{gb.get('run_id')}`: {metric}={gb.get('best')} · "
+            f"overrides={gb.get('overrides')}"
+        )
+    elif gb:
+        lines.append("- **Global best** = baseline (no explore beat it yet).")
+
+    lines += [
+        "",
+        f"| status | {metric} | Δbase | outcome | direction | overrides | hypothesis |",
+        "|---|---:|---:|---|---|---|---|",
+    ]
+    for t in history.get("trials") or []:
+        if t.get("run_id") == (base or {}).get("run_id") and not t.get("parent"):
+            # baseline already summarized above; still list for completeness with short row
+            role = "baseline"
+        else:
+            role = t.get("status")
+        ov = t.get("overrides") or []
+        ov_s = ", ".join(str(x) for x in ov) if ov else "(empty)"
+        if len(ov_s) > 72:
+            ov_s = ov_s[:71] + "…"
+        hyp = t.get("hypothesis") or ""
+        if len(hyp) > 48:
+            hyp = hyp[:47] + "…"
+        delta = t.get("delta_vs_baseline")
+        delta_s = "—" if delta is None else f"{delta:+.4f}" if isinstance(delta, (int, float)) else str(delta)
+        best = t.get("best")
+        best_s = "—" if best is None else str(best)
+        lines.append(
+            f"| {role} | {best_s} | {delta_s} | {t.get('outcome')} | "
+            f"{t.get('direction') or '—'} | `{ov_s}` | {hyp or '—'} |"
+        )
+
+    exhausted = [d["direction"] for d in (history.get("direction_stats") or []) if d.get("exhausted")]
+    if exhausted:
+        lines += ["", f"- Exhausted directions: `{exhausted}`"]
+    return "\n".join(lines)
 
 
 def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, Any]:
@@ -38,6 +321,7 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
             f"after {DIRECTION_FAIL_LIMIT} consecutive regressions on the same knob set, "
             "change direction (do not keep tweaking the same keys)."
         ),
+        "explore_history": None,
     }
     if not store.state_path.exists():
         return digest
@@ -66,18 +350,7 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     best_val: float | None = None
 
     for rec in state.runs.values():
-        row = {
-            "run_id": rec.run_id,
-            "status": rec.status,
-            "best": rec.metric.best if rec.metric else None,
-            "final": rec.metric.final if rec.metric else None,
-            "trend": rec.trend,
-            "gpu": rec.gpu,
-            "started_at_cst": rec.started_at_cst,
-            "finished_at_cst": rec.finished_at_cst,
-            "direction": rec.explore_direction,
-            "next_action": rec.next_action or "-",
-        }
+        row = _run_row_base(rec)
         if rec.next_action == "await_pi":
             digest["await_pi"].append(row)
         elif rec.status in ("running", "quiet"):
@@ -104,6 +377,8 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
 
     if best_id is not None:
         digest["best_run"] = {"run_id": best_id, "best": best_val}
+
+    digest["explore_history"] = build_explore_history(store, state, ref)
 
     gpus = query_gpus()
     digest["excluded_other_user"] = gpus_excluded_other_user(gpus)
@@ -132,6 +407,8 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
         f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
         "- Explore: config-only via `aea_enqueue`; aim to beat baseline/global best.",
         f"- Same-direction consecutive regressions ≥{DIRECTION_FAIL_LIMIT} → `direction_exhausted` — change knobs/logic.",
+        "- **Read `explore_history` before enqueue** (prior configs, metrics, hypotheses, outcomes).",
+        "- Prefer `aea_enqueue` from `explore_history.global_best` (or baseline); avoid repeating regressed overrides.",
         "- New attempt = new run_dir; do not kill mid-train.",
         "- Enqueue when queue has capacity (`queue_len < queue_capacity` in digest).",
         "- New enqueue from the same parent replaces its pending queued siblings (latest hypothesis wins).",
@@ -144,13 +421,22 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
             lines.append(f"- proposal_notes: `{json.dumps(notes, ensure_ascii=False)}`")
 
     digest = experiment_status_digest(store, ref)
+    history = digest.get("explore_history") or {}
+    # Keep ops digest smaller: history also rendered as markdown below.
+    digest_for_json = dict(digest)
+    if history:
+        # Still include structured history in JSON (agent tools may parse it).
+        digest_for_json["explore_history"] = history
+
     lines += [
         "",
         "#### Ops digest (read paths above instead of re-reading status.md)",
         "```json",
-        json.dumps(digest, ensure_ascii=False, indent=2),
+        json.dumps(digest_for_json, ensure_ascii=False, indent=2),
         "```",
     ]
+    if history and (history.get("trials") or history.get("baseline")):
+        lines += ["", format_explore_history_markdown(history)]
     if digest.get("direction_exhausted"):
         lines += [
             "",

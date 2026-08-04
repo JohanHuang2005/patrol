@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from aea.briefing_digest import experiment_status_digest, format_experiment_briefing_block
+from aea.briefing_digest import (
+    build_explore_history,
+    experiment_status_digest,
+    format_experiment_briefing_block,
+)
 from aea.plan import plan_get_for_cli
 from aea.runtime import build_briefing, summarize_tick_result
 from aea.session import SessionMeta, SessionStore, SkillRef
@@ -194,3 +198,100 @@ def test_experiment_status_digest(tmp_path: Path):
     digest = experiment_status_digest(store, ref)
     assert digest["await_pi"][0]["run_id"] == "run_a"
     assert digest["best_run"]["best"] == 0.9
+    assert digest["explore_history"] is not None
+    assert digest["explore_history"]["baseline"]["run_id"] == "run_a"
+    assert digest["explore_history"]["global_best"]["best"] == 0.9
+
+
+def test_explore_history_includes_config_effect_and_hypothesis(tmp_path: Path):
+    store = _minimal_store(tmp_path)
+    ref = store.load_plan().skills[0]
+    run_dir = tmp_path / "run_b"
+    run_dir.mkdir()
+    (run_dir / "result_summary.json").write_text(
+        json.dumps(
+            {
+                "best": 0.7,
+                "config": {"lr": 0.01, "batch_size": 64, "epochs": 50, "extra": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = json.loads(store.state_path.read_text(encoding="utf-8"))
+    state["runs"]["run_b"] = {
+        "run_id": "run_b",
+        "status": "done",
+        "label": "explore",
+        "run_dir": str(run_dir),
+        "gpu": 0,
+        "tmux_session": None,
+        "pid": None,
+        "launch": {"overrides": ["lr=0.01"]},
+        "metric": {
+            "step": 1,
+            "primary": 0.7,
+            "best": 0.7,
+            "final": 0.7,
+            "updated_at": 3.0,
+            "source": "x",
+            "extras": {},
+        },
+        "trend": "flat",
+        "next_action": "monitor",
+        "last_metric_at": 3.0,
+        "created_at": 2.0,
+        "updated_at": 3.0,
+        "finished_at": 3.0,
+        "finished_at_cst": "2026-08-04 10:00:00 CST",
+        "terminal_reason": "ok",
+        "explored_from": "run_a",
+        "explore_direction": "lr",
+        "reference_metric": 0.9,
+        "explore_outcome_recorded": True,
+    }
+    state["explore_dirs"] = {
+        "lr": {
+            "trials": 1,
+            "consecutive_failures": 1,
+            "last_worse": True,
+            "last_best": 0.7,
+            "last_reference": 0.9,
+        }
+    }
+    store.state_path.write_text(json.dumps(state), encoding="utf-8")
+    (store.dir / "decisions.jsonl").write_text(
+        json.dumps(
+            {
+                "action": "enqueue",
+                "run_id": "run_a",
+                "child_run_id": "run_b",
+                "hypothesis": "Lower lr should beat baseline",
+                "overrides": ["lr=0.01"],
+                "direction": "lr",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    from aea.state import CampaignState
+
+    hist = build_explore_history(
+        store,
+        CampaignState.from_dict(json.loads(store.state_path.read_text(encoding="utf-8"))),
+        ref,
+    )
+    assert hist["baseline"]["best"] == 0.9
+    assert hist["global_best"]["run_id"] == "run_a"
+    trial = next(t for t in hist["trials"] if t["run_id"] == "run_b")
+    assert trial["overrides"] == ["lr=0.01"]
+    assert trial["effective"] == {"lr": 0.01}  # whitelist=["lr"] only
+    assert trial["delta_vs_baseline"] == -0.2
+    assert trial["outcome"] == "worse"
+    assert trial["hypothesis"] == "Lower lr should beat baseline"
+    assert any(d["direction"] == "lr" and d["consecutive_failures"] == 1 for d in hist["direction_stats"])
+
+    block = format_experiment_briefing_block(store, ref, approved=True)
+    assert "Explore history (config → effect)" in block
+    assert "lr=0.01" in block
+    assert "Read `explore_history` before enqueue" in block

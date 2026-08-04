@@ -124,6 +124,8 @@ class ExperimentSkill:
             ToolSpec(
                 "aea_enqueue",
                 "Enqueue whitelist overrides expected to beat / not worsen baseline or global best. "
+                "Read explore_history in the briefing first (prior configs → effects); "
+                "prefer forking from global_best. "
                 "Rejects absurd values and directions with ≥3 consecutive metric regressions "
                 "(reason=direction_exhausted — must change knobs/logic). "
                 "Replaces pending queued siblings from the same parent.",

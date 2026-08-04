@@ -16,7 +16,9 @@ One **supervision task** = one session under `records/<session_id>/`.
 
 ## Explore / patrol
 
-- When `next=await_pi`, call `aea_enqueue` with whitelist overrides from that parent.
+- **Read `explore_history` in the briefing** before enqueue: prior trial overrides / `effective` configs, primary metric, Δ vs baseline, outcome, and hypothesis.
+- Prefer `aea_enqueue` **from `explore_history.global_best`** (or baseline if best is still baseline). `await_pi` is a nudge, not a requirement to fork a worse parent.
+- Do **not** repeat override sets that already failed or regressed vs baseline; interpret knobs relative to `baseline.effective`.
 - **Aim to beat baseline / global best** on the primary metric (higher or lower per objective).
 - If ops digest lists `direction_exhausted`, **change knobs/logic** — do not keep tweaking the same key set. Skip reason `direction_exhausted` means ≥3 consecutive regressions on that direction.
 - Avoid absurd values (e.g. `batch_size=70000`); sanity bounds reject them (`sanity_bounds:…`).
