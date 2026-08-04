@@ -18,7 +18,7 @@ dev = ["pytest>=7.0"]
 aea = "aea.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/local/auto-experiment-agentic"
+Homepage = "https://github.com/JohanHuang2005/auto_experiment"
 Documentation = "docs/DEPLOY.md"
 
 [build-system]

@@ -106,19 +106,28 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
 
     briefing = build_briefing(store)
     ts = time.strftime("%Y%m%d-%H%M%S")
-    brief_path = store.dir / "think" / f"patrol_briefing_{ts}.md"
-    brief_path.parent.mkdir(parents=True, exist_ok=True)
-    brief_path.write_text(briefing, encoding="utf-8")
-    _roll_think_dir(brief_path.parent, keep=int(os.environ.get("AEA_KEEP_THINK", "5")))
+    brief_path: Path | None = None
+    if store.is_debug:
+        brief_path = store.ensure_subdir("debug") / "think" / f"patrol_briefing_{ts}.md"
+        brief_path.parent.mkdir(parents=True, exist_ok=True)
+        brief_path.write_text(briefing, encoding="utf-8")
+        _roll_think_dir(brief_path.parent, keep=int(os.environ.get("AEA_KEEP_THINK", "5")))
+    # Always journal a compact think summary (never full briefing / full runs table)
+    summary_lines = [
+        line
+        for line in briefing.splitlines()
+        if line.startswith("- ") or line.startswith("# ") or line.startswith("## ")
+    ][:40]
     append_event(
         store,
         role="system",
-        content=(
-            f"briefing wakeup#{meta.wakeups} -> {brief_path} "
-            f"({len(briefing.encode('utf-8'))} bytes)"
-        ),
+        content="\n".join(summary_lines)[:1500],
         event_type="briefing",
-        meta={"path": str(brief_path), "bytes": len(briefing.encode("utf-8")), "wakeups": meta.wakeups},
+        meta={
+            "path": str(brief_path) if brief_path else None,
+            "bytes": len(briefing.encode("utf-8")),
+            "wakeups": meta.wakeups,
+        },
     )
     record_change(
         store,
@@ -153,7 +162,7 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
         "triggers": [t.__dict__ for t in all_triggers],
         "next_wake_at": sch.next_wake_at,
         "interval_sec": sch.current_interval_sec,
-        "briefing_path": str(brief_path),
+        "briefing_path": str(brief_path) if brief_path else None,
         "pi": pi_result,
         "status": meta.status,
     }
@@ -254,7 +263,9 @@ def resume_session_daemon(store: SessionStore, *, invoke_pi: bool = True, foregr
         run_session_daemon(store, invoke_pi=invoke_pi)
         return {"status": "foreground_finished", "session_id": store.session_id}
 
-    log = store.dir / "patrol.log"
+    log = store.ensure_subdir("debug") / "patrol.log" if store.is_debug else store.dir / "patrol.log"
+    if store.is_debug:
+        log.parent.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, "-m", "aea.cli", "run", "start", "--session", store.session_id, "--foreground"]
     if not invoke_pi:
         cmd.append("--no-pi")
@@ -302,7 +313,7 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         "Use AEA tools only (`aea_enqueue`, `aea_plan_revise`, `aea_report`, `aea_plan_get`). "
         "Config changes MUST go through aea_enqueue (whitelist overrides) or aea_plan_revise (expand whitelist).\n"
         "Do not use shell to change training config or project code.\n"
-        "Do not read status.md or project source — ops digest + explore_history are in the briefing.\n"
+        "Do not re-read project source — ops digest + explore_history are in the briefing.\n"
         "Before enqueue: read explore_history (prior overrides/effective configs, metrics, Δ vs baseline, "
         "hypotheses, outcomes). Prefer forking from explore_history.global_best (or baseline). "
         "Do not repeat overrides that already failed or regressed.\n"

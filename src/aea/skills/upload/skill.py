@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from aea.session import SessionStore, SkillRef
-from aea.skills.base import SkillInfo, ToolSpec, TriggerEvent
+from aea.skills.base import CAP_UPLOAD, SkillInfo, ToolSpec, TriggerEvent
 
 
 class UploadSkill:
@@ -31,6 +31,7 @@ class UploadSkill:
                 "远端",
                 "copy",
             ],
+            capabilities=[CAP_UPLOAD],
         )
 
     def draft_config(self, nl: str, ctx: dict[str, Any]) -> dict[str, Any]:

@@ -1,23 +1,14 @@
-"""Record plan/skill/file changes for auditability."""
+"""Record plan/skill changes into journal (debug may also keep files)."""
 
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any
 
+from aea.events import append_journal
 from aea.session import SessionStore
-
-
-def _verbose_records() -> bool:
-    return str(os.environ.get("AEA_VERBOSE_RECORDS", "0")).strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
 
 
 def record_change(
@@ -28,40 +19,84 @@ def record_change(
     payload: dict[str, Any] | None = None,
 ) -> Path:
     store.ensure()
-    from aea.events import append_event
+    payload = payload or {}
 
-    # Always mirror into unified events.jsonl
-    append_event(
+    # Map change kinds → journal kinds
+    if kind in ("plan_approve", "plan_draft", "plan_revision", "plan"):
+        jkind = "lifecycle"
+    elif kind in ("whitelist_expand",):
+        jkind = "spec_revise"
+    elif kind == "tick":
+        # Fat tick changes are dropped in normal mode (progress goes via run_progress).
+        if not store.is_debug:
+            return store.journal_path
+        jkind = "lifecycle"
+    else:
+        jkind = "lifecycle"
+
+    append_journal(
         store.dir,
-        kind="change",
-        payload={"change_kind": kind, "summary": summary, "payload": payload or {}},
+        kind=jkind,
+        payload={
+            "change_kind": kind,
+            "summary": summary,
+            "payload": _slim_payload(kind, payload, debug=store.is_debug),
+        },
     )
-    # Compact mode: skip per-tick change files; keep important kinds on disk.
-    important = kind in ("whitelist_expand", "plan", "plan_approve", "file_snapshot")
-    if not _verbose_records() and not important:
-        return store.dir / "events.jsonl"
 
-    ts = time.strftime("%Y%m%d-%H%M%S")
-    changes_dir = store.dir / "changes"
-    changes_dir.mkdir(parents=True, exist_ok=True)
-    path = changes_dir / f"{ts}_{kind}.json"
-    # avoid collisions
-    if path.exists():
-        path = changes_dir / f"{ts}_{kind}_{int(time.time() * 1000) % 1000}.json"
-    data = {
-        "ts": time.time(),
-        "kind": kind,
-        "summary": summary,
-        "payload": payload or {},
-    }
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path
+    if store.is_debug:
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        changes_dir = store.ensure_subdir("debug") / "changes"
+        changes_dir.mkdir(parents=True, exist_ok=True)
+        path = changes_dir / f"{ts}_{kind}.json"
+        if path.exists():
+            path = changes_dir / f"{ts}_{kind}_{int(time.time() * 1000) % 1000}.json"
+        data = {
+            "ts": time.time(),
+            "kind": kind,
+            "summary": summary,
+            "payload": payload,
+        }
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return path
+    return store.journal_path
+
+
+def _slim_payload(kind: str, payload: dict[str, Any], *, debug: bool) -> dict[str, Any]:
+    if debug:
+        return payload
+    if kind == "whitelist_expand":
+        return {
+            "added": payload.get("added"),
+            "whitelist": payload.get("whitelist"),
+        }
+    if kind in ("plan_approve", "plan_draft", "plan_revision", "plan"):
+        # Keep metadata only — not full plan dump
+        return {
+            "version": (payload.get("version") if isinstance(payload, dict) else None),
+            "skills": [
+                s.get("name")
+                for s in (payload.get("skills") or [])
+                if isinstance(s, dict)
+            ]
+            if isinstance(payload, dict)
+            else [],
+        }
+    return {k: payload[k] for k in list(payload)[:8]} if payload else {}
 
 
 def record_file_snapshot(store: SessionStore, path: Path, *, note: str = "") -> Path | None:
     if not path.exists() or not path.is_file():
         return None
-    dest_dir = store.dir / "changes" / "files"
+    if not store.is_debug:
+        record_change(
+            store,
+            kind="file_snapshot",
+            summary=note or f"snapshot {path}",
+            payload={"src": str(path)},
+        )
+        return None
+    dest_dir = store.ensure_subdir("debug") / "changes" / "files"
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{int(time.time())}_{path.name}"
     dest.write_bytes(path.read_bytes())

@@ -1,3 +1,3 @@
-from aea.skills.upload.skill import UploadSkill
+"""Upload skill package — import ``skill`` submodule directly."""
 
-__all__ = ["UploadSkill"]
+__all__ = ["skill"]

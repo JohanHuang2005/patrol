@@ -1,4 +1,4 @@
-"""Unified session store — no kind fork; skills hang off the plan."""
+"""Unified session store — session.json / runtime.json / journal.jsonl SSOT."""
 
 from __future__ import annotations
 
@@ -10,10 +10,20 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from aea.defaults import DEFAULT_SESSION_BUDGETS
+from aea.records_mode import NORMAL, resolve_create_mode
+from aea.timefmt import format_cst
+
 
 def _slug(text: str, max_len: int = 40) -> str:
     s = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower()).strip("-")
     return (s or "session")[:max_len]
+
+
+# Semantic-only keys that must not live inside executable skill config.
+_SEMANTIC_CONFIG_KEYS = frozenset(
+    {"proposal_notes", "project_whitelist_full", "campaign_yaml", "review_hint"}
+)
 
 
 @dataclass
@@ -50,10 +60,6 @@ class ScheduleSpec:
         return cls(**{k: v for k, v in data.items() if k in known})
 
 
-from aea.defaults import DEFAULT_SESSION_BUDGETS
-from aea.timefmt import format_cst
-
-
 @dataclass
 class BudgetsSpec:
     max_wakeups: int = int(DEFAULT_SESSION_BUDGETS["max_wakeups"])
@@ -71,6 +77,52 @@ class BudgetsSpec:
 
 
 @dataclass
+class PlanIntent:
+    """Semantic layer — human-readable; runner does not consume these fields."""
+
+    goal: str = ""
+    success_criteria: str = ""
+    notes: str = ""
+    proposal_notes: dict[str, Any] = field(default_factory=dict)
+    review_checklist: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "goal": self.goal,
+            "success_criteria": self.success_criteria,
+            "notes": self.notes,
+            "proposal_notes": dict(self.proposal_notes or {}),
+            "review_checklist": list(self.review_checklist or []),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> PlanIntent:
+        data = data or {}
+        notes = data.get("proposal_notes") or {}
+        if not isinstance(notes, dict):
+            notes = {"text": notes}
+        return cls(
+            goal=str(data.get("goal") or ""),
+            success_criteria=str(data.get("success_criteria") or ""),
+            notes=str(data.get("notes") or ""),
+            proposal_notes=dict(notes),
+            review_checklist=[str(x) for x in (data.get("review_checklist") or [])],
+        )
+
+
+def strip_semantic_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Split executable config from semantic keys. Returns (exec_cfg, semantic)."""
+    exec_cfg: dict[str, Any] = {}
+    semantic: dict[str, Any] = {}
+    for k, v in (config or {}).items():
+        if k in _SEMANTIC_CONFIG_KEYS:
+            semantic[k] = v
+        else:
+            exec_cfg[k] = v
+    return exec_cfg, semantic
+
+
+@dataclass
 class Plan:
     goal: str
     success_criteria: str
@@ -80,55 +132,92 @@ class Plan:
     workdir: str | None = None
     notes: str = ""
     version: int = 1
+    intent: PlanIntent | None = None
+
+    def resolved_intent(self) -> PlanIntent:
+        if self.intent is not None:
+            return self.intent
+        proposal: dict[str, Any] = {}
+        checklist: list[str] = []
+        for s in self.skills:
+            notes = (s.config or {}).get("proposal_notes")
+            if isinstance(notes, dict):
+                proposal.update(notes)
+                hint = notes.get("review_hint")
+                if hint:
+                    checklist.append(str(hint))
+        return PlanIntent(
+            goal=self.goal,
+            success_criteria=self.success_criteria,
+            notes=self.notes,
+            proposal_notes=proposal,
+            review_checklist=checklist,
+        )
 
     def to_dict(self) -> dict[str, Any]:
+        intent = self.resolved_intent()
+        skills_out: list[dict[str, Any]] = []
+        for s in self.skills:
+            exec_cfg, _ = strip_semantic_config(s.config)
+            skills_out.append({"name": s.name, "config": exec_cfg})
         return {
-            "goal": self.goal,
-            "success_criteria": self.success_criteria,
-            "skills": [s.to_dict() for s in self.skills],
+            "goal": intent.goal or self.goal,
+            "success_criteria": intent.success_criteria or self.success_criteria,
+            "skills": skills_out,
             "schedule": self.schedule.to_dict(),
             "budgets": self.budgets.to_dict(),
             "workdir": self.workdir,
-            "notes": self.notes,
+            "notes": intent.notes or self.notes,
             "version": self.version,
+            "intent": intent.to_dict(),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Plan:
         skills = [SkillRef.from_dict(x) for x in (data.get("skills") or [])]
+        intent_raw = data.get("intent")
+        intent = PlanIntent.from_dict(intent_raw) if intent_raw is not None else None
+        if intent is None:
+            intent = PlanIntent(
+                goal=str(data.get("goal") or ""),
+                success_criteria=str(data.get("success_criteria") or ""),
+                notes=str(data.get("notes") or ""),
+            )
         return cls(
-            goal=str(data.get("goal") or ""),
-            success_criteria=str(data.get("success_criteria") or ""),
+            goal=str(data.get("goal") or intent.goal or ""),
+            success_criteria=str(data.get("success_criteria") or intent.success_criteria or ""),
             skills=skills,
             schedule=ScheduleSpec.from_dict(data.get("schedule")),
             budgets=BudgetsSpec.from_dict(data.get("budgets")),
             workdir=data.get("workdir"),
-            notes=str(data.get("notes") or ""),
+            notes=str(data.get("notes") or intent.notes or ""),
             version=int(data.get("version") or 1),
+            intent=intent,
         )
 
     def to_markdown(self) -> str:
+        intent = self.resolved_intent()
         lines = [
             f"# Plan v{self.version} — 请人确认后再 approve",
             "",
-            "_一次**监督任务**对应一个 session（`records/<session_id>/`）；内部运行规格见 `campaign.from_plan.yaml`。_",
+            "_一次**监督任务**对应一个 session（`records/<session_id>/`）；可执行契约见 `session.json` 的 `spec`。_",
             "",
             "## Goal",
-            self.goal or "(empty)",
+            intent.goal or self.goal or "(empty)",
             "",
             "## Success criteria",
-            self.success_criteria or "(empty)",
+            intent.success_criteria or self.success_criteria or "(empty)",
             "",
             "## Skills & proposed configs",
             "",
-            "_以下配置由 skill 根据自然语言起草，请检查后 `aea plan revise` 或 `aea plan approve`。_",
+            "_以下为可执行 draft_spec；语义说明见 intent.proposal_notes。请检查后 approve。_",
             "",
         ]
         if not self.skills:
             lines.append("- (none selected)")
         for s in self.skills:
             lines.append(f"### Skill `{s.name}`")
-            notes = (s.config or {}).get("proposal_notes")
+            notes = intent.proposal_notes if s.name == "experiment" else (s.config or {}).get("proposal_notes")
             if notes:
                 lines.append("")
                 lines.append("**起草说明**")
@@ -137,19 +226,19 @@ class Plan:
                         lines.append(f"- {k}: {v}")
                 else:
                     lines.append(f"- {notes}")
-            # highlight key fields for experiment
-            if s.name == "experiment":
+            if s.config.get("project_root") is not None or s.config.get("whitelist") is not None:
                 obj = s.config.get("objective") or {}
                 lines += [
                     "",
                     f"- **objective**: `{obj}`",
                     f"- **whitelist**（可调参数）: `{s.config.get('whitelist')}`",
-                    f"- **project_whitelist_full**（项目允许全集）: `{s.config.get('project_whitelist_full')}`",
                     f"- **seed**: `{s.config.get('seed')}`",
                     f"- **gpus**: `{s.config.get('gpus')}`",
                     f"- **project_root**: `{s.config.get('project_root')}`",
+                    f"- **hardware**: `{s.config.get('hardware')}`",
+                    f"- **explore**: `{s.config.get('explore')}`",
                 ]
-            elif s.name == "upload":
+            elif s.config.get("src") is not None or s.name == "upload":
                 lines += [
                     "",
                     f"- **src**: `{s.config.get('src')}`",
@@ -157,13 +246,18 @@ class Plan:
                     f"- **mode**: `{s.config.get('mode')}`",
                 ]
             lines.append("")
-            lines.append("<details><summary>raw config json</summary>")
+            lines.append("<details><summary>raw executable config json</summary>")
             lines.append("")
             lines.append("```json")
             lines.append(json.dumps(s.config, ensure_ascii=False, indent=2))
             lines.append("```")
             lines.append("")
             lines.append("</details>")
+            lines.append("")
+        if intent.review_checklist:
+            lines += ["## Review checklist", ""]
+            for item in intent.review_checklist:
+                lines.append(f"- {item}")
             lines.append("")
         sch = self.schedule
         lines += [
@@ -180,8 +274,8 @@ class Plan:
         ]
         if self.workdir:
             lines += ["", "## Workdir", self.workdir]
-        if self.notes:
-            lines += ["", "## Notes", self.notes]
+        if intent.notes or self.notes:
+            lines += ["", "## Notes", intent.notes or self.notes]
         return "\n".join(lines) + "\n"
 
 
@@ -198,6 +292,7 @@ class SessionMeta:
     created_at_cst: str | None = None
     updated_at_cst: str | None = None
     approved_at_cst: str | None = None
+    records_mode: str = NORMAL
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -214,18 +309,26 @@ class SessionMeta:
 
 
 class SessionStore:
-    """Filesystem layout under records/<session_id>/."""
+    """Filesystem layout under records/<session_id>/ (new SSOT only)."""
 
     def __init__(self, root: Path, session_id: str) -> None:
         self.root = Path(root).resolve()
         self.session_id = session_id
         self.dir = self.root / "records" / session_id
+        self._records_mode: str | None = None
 
     @classmethod
-    def create(cls, aea_root: Path, title_hint: str = "") -> SessionStore:
+    def create(
+        cls,
+        aea_root: Path,
+        title_hint: str = "",
+        *,
+        records_mode: str | None = None,
+    ) -> SessionStore:
         sid = time.strftime("%Y%m%d-%H%M%S") + "-" + _slug(title_hint) + "-" + uuid.uuid4().hex[:6]
         store = cls(aea_root, sid)
         store.ensure()
+        store._records_mode = resolve_create_mode(records_mode)
         return store
 
     @classmethod
@@ -233,11 +336,11 @@ class SessionStore:
         store = cls(aea_root, session_id)
         if not store.dir.is_dir():
             raise FileNotFoundError(f"session not found: {store.dir}")
+        if not store.session_path.exists():
+            raise FileNotFoundError(f"session.json missing (new layout required): {store.session_path}")
         return store
 
     def ensure(self) -> None:
-        # Lean layout: only create the session root eagerly.
-        # Optional dirs (think/, changes/, plan_history/, transcript_blobs/) are lazy.
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def ensure_subdir(self, name: str) -> Path:
@@ -246,108 +349,297 @@ class SessionStore:
         return path
 
     @property
-    def brief_path(self) -> Path:
-        return self.dir / "brief.md"
+    def session_path(self) -> Path:
+        return self.dir / "session.json"
 
     @property
-    def plan_json_path(self) -> Path:
-        return self.dir / "plan.json"
+    def runtime_path(self) -> Path:
+        return self.dir / "runtime.json"
 
     @property
-    def plan_md_path(self) -> Path:
-        return self.dir / "plan.md"
-
-    @property
-    def meta_path(self) -> Path:
-        return self.dir / "meta.json"
-
-    @property
-    def schedule_path(self) -> Path:
-        return self.dir / "schedule.json"
+    def journal_path(self) -> Path:
+        return self.dir / "journal.jsonl"
 
     @property
     def state_path(self) -> Path:
-        return self.dir / "state.json"
+        """Engine hot state — runtime.json."""
+        return self.runtime_path
 
     @property
-    def transcript_path(self) -> Path:
-        return self.dir / "transcript.jsonl"
-
-    @property
-    def action_log_path(self) -> Path:
-        return self.dir / "action_log.jsonl"
+    def debug_dir(self) -> Path:
+        return self.dir / "debug"
 
     @property
     def report_path(self) -> Path:
         return self.dir / "report.md"
 
     @property
-    def report_txt_path(self) -> Path:
-        return self.dir / "report.txt"
+    def action_log_path(self) -> Path:
+        return self.dir / "action_log.jsonl"
+
+    @property
+    def records_mode(self) -> str:
+        if self._records_mode:
+            return self._records_mode
+        doc = self._load_session_doc()
+        mode = str((doc or {}).get("records_mode") or NORMAL)
+        self._records_mode = mode
+        return mode
+
+    @property
+    def is_debug(self) -> bool:
+        from aea.records_mode import is_debug_mode
+
+        return is_debug_mode(self.records_mode)
+
+    def _load_session_doc(self) -> dict[str, Any] | None:
+        if not self.session_path.exists():
+            return None
+        return json.loads(self.session_path.read_text(encoding="utf-8"))
+
+    def _write_session_doc(self, doc: dict[str, Any]) -> None:
+        self.ensure()
+        doc["updated_at"] = time.time()
+        doc["updated_at_cst"] = format_cst(doc["updated_at"])
+        if doc.get("created_at") and not doc.get("created_at_cst"):
+            doc["created_at_cst"] = format_cst(float(doc["created_at"]))
+        if doc.get("approved_at") is not None:
+            doc["approved_at_cst"] = format_cst(float(doc["approved_at"]))
+        tmp = self.session_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(self.session_path)
+
+    def _empty_doc(self) -> dict[str, Any]:
+        now = time.time()
+        return {
+            "session_id": self.session_id,
+            "records_mode": self._records_mode or NORMAL,
+            "status": "drafting",
+            "created_at": now,
+            "updated_at": now,
+            "approved_at": None,
+            "wakeups": 0,
+            "failures": 0,
+            "stopped_reason": None,
+            "brief": "",
+            "intent": PlanIntent().to_dict(),
+            "schedule": ScheduleSpec().to_dict(),
+            "budgets": BudgetsSpec().to_dict(),
+            "skills": [],
+            "draft_spec": {},
+            "spec": {},
+            "workdir": None,
+            "version": 1,
+            "notes": "",
+            "goal": "",
+            "success_criteria": "",
+        }
 
     def write_brief(self, text: str, *, append_revision: str | None = None) -> None:
-        self.ensure()
-        if append_revision and self.brief_path.exists():
-            prev = self.brief_path.read_text(encoding="utf-8")
+        doc = self._load_session_doc() or self._empty_doc()
+        if append_revision and doc.get("brief"):
+            prev = str(doc["brief"]).rstrip()
             body = (
-                prev.rstrip()
+                prev
                 + f"\n\n---\n## Revision @ {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
                 + append_revision
                 + "\n"
             )
         else:
             body = f"# Brief\n\n{text.rstrip()}\n"
-        self.brief_path.write_text(body, encoding="utf-8")
+        doc["brief"] = body
+        self._write_session_doc(doc)
+
+    def load_brief(self) -> str:
+        doc = self._load_session_doc()
+        return str((doc or {}).get("brief") or "")
 
     def load_plan(self) -> Plan | None:
-        if not self.plan_json_path.exists():
+        doc = self._load_session_doc()
+        if doc is None:
             return None
-        return Plan.from_dict(json.loads(self.plan_json_path.read_text(encoding="utf-8")))
+        status = str(doc.get("status") or "drafting")
+        # Prefer frozen spec after approve for skill configs
+        skills_raw = list(doc.get("skills") or [])
+        draft_spec = dict(doc.get("draft_spec") or {})
+        frozen = dict(doc.get("spec") or {})
+        use_spec = frozen if status in ("approved", "running", "stopped", "completed") and frozen else draft_spec
+        skills: list[SkillRef] = []
+        if use_spec:
+            # Preserve skill order from skills list when present
+            names = [str(x.get("name")) for x in skills_raw if x.get("name")]
+            if not names:
+                names = list(use_spec.keys())
+            for name in names:
+                cfg = dict(use_spec.get(name) or {})
+                if not cfg:
+                    # fall back to skills[].config
+                    for x in skills_raw:
+                        if x.get("name") == name:
+                            cfg = dict(x.get("config") or {})
+                            break
+                skills.append(SkillRef(name=name, config=cfg))
+        else:
+            skills = [SkillRef.from_dict(x) for x in skills_raw]
+        intent = PlanIntent.from_dict(doc.get("intent"))
+        return Plan(
+            goal=str(doc.get("goal") or intent.goal or ""),
+            success_criteria=str(doc.get("success_criteria") or intent.success_criteria or ""),
+            skills=skills,
+            schedule=ScheduleSpec.from_dict(doc.get("schedule")),
+            budgets=BudgetsSpec.from_dict(doc.get("budgets")),
+            workdir=doc.get("workdir"),
+            notes=str(doc.get("notes") or intent.notes or ""),
+            version=int(doc.get("version") or 1),
+            intent=intent,
+        )
 
     def save_plan(self, plan: Plan, *, snapshot: bool = True) -> None:
-        self.ensure()
-        payload = plan.to_dict()
-        self.plan_json_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        doc = self._load_session_doc() or self._empty_doc()
+        intent = plan.resolved_intent()
+        # Pull proposal_notes out of skill configs into intent
+        for s in plan.skills:
+            exec_cfg, semantic = strip_semantic_config(s.config)
+            s.config = exec_cfg
+            pn = semantic.get("proposal_notes")
+            if isinstance(pn, dict):
+                intent.proposal_notes.update(pn)
+                hint = pn.get("review_hint")
+                if hint and str(hint) not in intent.review_checklist:
+                    intent.review_checklist.append(str(hint))
+        draft_spec = {s.name: dict(s.config) for s in plan.skills}
+        doc.update(
+            {
+                "goal": intent.goal or plan.goal,
+                "success_criteria": intent.success_criteria or plan.success_criteria,
+                "notes": intent.notes or plan.notes,
+                "intent": intent.to_dict(),
+                "schedule": plan.schedule.to_dict(),
+                "budgets": plan.budgets.to_dict(),
+                "skills": [{"name": s.name, "config": dict(s.config)} for s in plan.skills],
+                "draft_spec": draft_spec,
+                "workdir": plan.workdir,
+                "version": plan.version,
+            }
         )
-        self.plan_md_path.write_text(plan.to_markdown(), encoding="utf-8")
-        self.save_schedule(plan.schedule)
-        if snapshot:
-            hist_dir = self.ensure_subdir("plan_history")
+        # Keep frozen spec in sync when still drafting (clear) or when skills names change
+        if doc.get("status") == "drafting":
+            doc["spec"] = {}
+        self._write_session_doc(doc)
+        if snapshot and self.is_debug:
+            hist_dir = self.ensure_subdir("debug") / "plan_history"
+            hist_dir.mkdir(parents=True, exist_ok=True)
             hist = hist_dir / f"v{plan.version}_{int(time.time())}.json"
-            hist.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            hist.write_text(json.dumps(plan.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def freeze_spec_from_draft(self) -> None:
+        """Copy draft_spec → spec at approve time."""
+        doc = self._load_session_doc() or self._empty_doc()
+        draft = dict(doc.get("draft_spec") or {})
+        if not draft:
+            draft = {
+                str(x["name"]): dict(x.get("config") or {})
+                for x in (doc.get("skills") or [])
+                if x.get("name")
+            }
+        doc["spec"] = draft
+        self._write_session_doc(doc)
 
     def load_meta(self) -> SessionMeta | None:
-        if not self.meta_path.exists():
+        doc = self._load_session_doc()
+        if doc is None:
             return None
-        return SessionMeta.from_dict(json.loads(self.meta_path.read_text(encoding="utf-8")))
+        return SessionMeta(
+            session_id=str(doc.get("session_id") or self.session_id),
+            status=str(doc.get("status") or "drafting"),
+            created_at=float(doc.get("created_at") or time.time()),
+            updated_at=float(doc.get("updated_at") or time.time()),
+            approved_at=doc.get("approved_at"),
+            wakeups=int(doc.get("wakeups") or 0),
+            failures=int(doc.get("failures") or 0),
+            stopped_reason=doc.get("stopped_reason"),
+            created_at_cst=doc.get("created_at_cst"),
+            updated_at_cst=doc.get("updated_at_cst"),
+            approved_at_cst=doc.get("approved_at_cst"),
+            records_mode=str(doc.get("records_mode") or self._records_mode or NORMAL),
+        )
 
     def save_meta(self, meta: SessionMeta) -> None:
-        self.ensure()
+        doc = self._load_session_doc() or self._empty_doc()
         meta.updated_at = time.time()
         meta.updated_at_cst = format_cst(meta.updated_at)
         if meta.created_at and not meta.created_at_cst:
             meta.created_at_cst = format_cst(meta.created_at)
         if meta.approved_at is not None:
             meta.approved_at_cst = format_cst(meta.approved_at)
-        self.meta_path.write_text(
-            json.dumps(meta.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        doc.update(
+            {
+                "session_id": meta.session_id,
+                "status": meta.status,
+                "created_at": meta.created_at,
+                "updated_at": meta.updated_at,
+                "approved_at": meta.approved_at,
+                "wakeups": meta.wakeups,
+                "failures": meta.failures,
+                "stopped_reason": meta.stopped_reason,
+                "created_at_cst": meta.created_at_cst,
+                "updated_at_cst": meta.updated_at_cst,
+                "approved_at_cst": meta.approved_at_cst,
+                "records_mode": meta.records_mode or doc.get("records_mode") or NORMAL,
+            }
         )
+        self._records_mode = str(doc["records_mode"])
+        self._write_session_doc(doc)
 
     def save_schedule(self, schedule: ScheduleSpec) -> None:
-        self.ensure()
-        self.schedule_path.write_text(
-            json.dumps(schedule.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        doc = self._load_session_doc() or self._empty_doc()
+        doc["schedule"] = schedule.to_dict()
+        # Keep plan.schedule view consistent if skills present
+        self._write_session_doc(doc)
 
     def load_schedule(self) -> ScheduleSpec:
-        if self.schedule_path.exists():
-            return ScheduleSpec.from_dict(json.loads(self.schedule_path.read_text(encoding="utf-8")))
+        doc = self._load_session_doc()
+        if doc and doc.get("schedule"):
+            return ScheduleSpec.from_dict(doc.get("schedule"))
         plan = self.load_plan()
         return plan.schedule if plan else ScheduleSpec()
+
+    def render_plan_md(self) -> str:
+        plan = self.load_plan()
+        return plan.to_markdown() if plan else ""
 
     def append_jsonl(self, path: Path, row: dict[str, Any]) -> None:
         self.ensure()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    # --- deprecated path aliases (CLI/tests may still reference names) ---
+    @property
+    def plan_md_path(self) -> Path:
+        """Virtual: plan.md is not persisted; callers should use render_plan_md()."""
+        return self.dir / "plan.md"
+
+    @property
+    def brief_path(self) -> Path:
+        return self.session_path
+
+    @property
+    def plan_json_path(self) -> Path:
+        return self.session_path
+
+    @property
+    def meta_path(self) -> Path:
+        return self.session_path
+
+    @property
+    def schedule_path(self) -> Path:
+        return self.session_path
+
+    @property
+    def transcript_path(self) -> Path:
+        return self.debug_dir / "transcript.jsonl"
+
+    @property
+    def report_txt_path(self) -> Path:
+        return self.dir / "report.md"

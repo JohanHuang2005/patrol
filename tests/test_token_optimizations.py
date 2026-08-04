@@ -160,7 +160,9 @@ def test_plan_get_for_cli_summary(tmp_path: Path):
 def test_ensure_token_usage_summary_without_patrol(tmp_path: Path):
     from aea.token_usage import ensure_token_usage_summary
 
-    store = _minimal_store(tmp_path)
+    store = SessionStore.create(tmp_path, title_hint="tok-sum", records_mode="debug")
+    meta = SessionMeta(session_id=store.session_id, status="running", created_at=1.0, updated_at=1.0, records_mode="debug")
+    store.save_meta(meta)
     path = ensure_token_usage_summary(store)
     assert path.exists()
     summary = json.loads(path.read_text(encoding="utf-8"))
@@ -169,7 +171,9 @@ def test_ensure_token_usage_summary_without_patrol(tmp_path: Path):
 
 
 def test_token_usage_record_and_dedupe(tmp_path: Path):
-    store = _minimal_store(tmp_path)
+    store = SessionStore.create(tmp_path, title_hint="tok-dedupe", records_mode="debug")
+    meta = SessionMeta(session_id=store.session_id, status="running", created_at=1.0, updated_at=1.0, records_mode="debug")
+    store.save_meta(meta)
     rows = [
         {
             "ts": "2026-07-30T01:00:00.000Z",
@@ -187,7 +191,7 @@ def test_token_usage_record_and_dedupe(tmp_path: Path):
     second = record_patrol_usage(store, rows, patrol_ts=1001.0)
     assert first["new_api_calls"] == 1
     assert second["new_api_calls"] == 0
-    summary = json.loads((store.dir / "token_usage_summary.json").read_text(encoding="utf-8"))
+    summary = json.loads((store.debug_dir / "token_usage_summary.json").read_text(encoding="utf-8"))
     assert summary["totals"]["total"] == 120
     assert summary["totals"]["api_calls"] == 1
 
@@ -259,19 +263,19 @@ def test_explore_history_includes_config_effect_and_hypothesis(tmp_path: Path):
         }
     }
     store.state_path.write_text(json.dumps(state), encoding="utf-8")
-    (store.dir / "decisions.jsonl").write_text(
-        json.dumps(
-            {
-                "action": "enqueue",
-                "run_id": "run_a",
-                "child_run_id": "run_b",
-                "hypothesis": "Lower lr should beat baseline",
-                "overrides": ["lr=0.01"],
-                "direction": "lr",
-            }
-        )
-        + "\n",
-        encoding="utf-8",
+    from aea.events import append_journal
+
+    append_journal(
+        store.dir,
+        kind="trial",
+        payload={
+            "action": "enqueue",
+            "run_id": "run_a",
+            "child_run_id": "run_b",
+            "hypothesis": "Lower lr should beat baseline",
+            "overrides": ["lr=0.01"],
+            "direction": "lr",
+        },
     )
 
     from aea.state import CampaignState

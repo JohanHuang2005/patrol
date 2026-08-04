@@ -49,29 +49,33 @@ CLI（调试 / 自动化）：
 
 | 项 | 默认值 | 说明 |
 |----|--------|------|
-| max_wall_hours | 96 | 活动 + 内部 campaign 墙钟上限 |
-| max_runs | 96 | 最多 launch 次数 |
-| max_llm_calls | 512 | Pi enqueue 次数上限 |
-| max_wakeups | 1500 | session 巡逻唤醒上限 |
+| max_wall_hours | 96 | campaign 墙钟上限（experiment skill `defaults.py`） |
+| max_runs | 96 | 最多 launch 次数（skill） |
+| max_llm_calls | 512 | Pi enqueue 次数上限（skill） |
+| max_wakeups | 1500 | session 巡逻唤醒上限（runtime） |
 
 NL 可覆盖：`4天`、`72小时`、`长跑`；也可写 `max_runs=128` / `max_llm_calls=800`。
 
 approve 后预算冻结在 `state.json` 的 `frozen_budgets`；**已 approve 的旧 session 不会自动变**，需新建 plan。
 
-### GPU / 空闲判定环境变量
+### GPU / 空闲判定（优先改 skill）
 
-共享集群 baseline 显存占用时，可调：
+**默认策略在 experiment skill**（`src/aea/skills/experiment/defaults.py` 的 `DEFAULT_HARDWARE`），
+会写入 plan / `campaign.from_plan.yaml` 的 `hardware` 字段。换机器请 fork/改 skill，不要改 agent 源码。
 
-| 变量 | 默认 | 含义 |
-|------|------|------|
-| `AEA_GPU_IDLE_MEM_MB` | 8000 | 无进程时 used mem 上限 |
-| `AEA_GPU_IDLE_UTIL` | 50 | util% 上限（且需满足 min free） |
-| `AEA_GPU_IDLE_MIN_FREE_MB` | 4000 | util 低时的最小空闲显存 |
-| `AEA_GPU_OWNER_USER` | login / `$USER` | 「本人」用户名，用于剔除他人进程占用的卡 |
-| `AEA_GPU_ALLOW_OTHER_USER` | `0` | `1` 时不因他人进程剔除卡（不推荐） |
-| `AEA_MAX_QUEUE_DEPTH` | `max(2, 2×可用GPU数)` | 排队深度上限，超出则 enqueue 背压 |
-| `AEA_VERBOSE_RECORDS` | `0` | `1` 时写 ticks/transcript/changes 等完整审计 |
-| `AEA_KEEP_THINK` | `5` | 保留最近 N 份 patrol briefing |
+下列环境变量为**可选运维覆盖**（设置后优先于 skill 值）：
+
+| 变量 | 含义 |
+|------|------|
+| `AEA_GPU_IDLE_MEM_MB` | 无进程时 used mem 上限 |
+| `AEA_GPU_IDLE_UTIL` | util% 上限（且需满足 min free） |
+| `AEA_GPU_IDLE_MIN_FREE_MB` | util 低时的最小空闲显存 |
+| `AEA_GPU_OWNER_USER` | 「本人」用户名，用于剔除他人进程占用的卡 |
+| `AEA_GPU_ALLOW_OTHER_USER` | `1` 时不因他人进程剔除卡（不推荐） |
+| `AEA_MAX_QUEUE_DEPTH` | 排队深度上限，超出则 enqueue 背压 |
+| `AEA_RECORDS_MODE` | 创建 session 时钉死：`normal`（默认）或 `debug`（写 `debug/` 全量审计）；取代 `AEA_VERBOSE_RECORDS` |
+| `AEA_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
+| `AEA_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
 

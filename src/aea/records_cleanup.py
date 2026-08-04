@@ -26,22 +26,29 @@ class CleanupPlan:
         }
 
 
-def _meta_status(session_dir: Path) -> str | None:
-    meta = session_dir / "meta.json"
-    if not meta.exists():
+def _session_doc(session_dir: Path) -> dict[str, Any] | None:
+    path = session_dir / "session.json"
+    if not path.exists():
         return None
     try:
-        data = json.loads(meta.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return None
-    return str(data.get("status") or "") if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def _meta_status(session_dir: Path) -> str | None:
+    doc = _session_doc(session_dir)
+    if doc is None:
+        return None
+    return str(doc.get("status") or "")
 
 
 def _session_mtime(session_dir: Path) -> float:
-    meta = session_dir / "meta.json"
-    if meta.exists():
+    sess = session_dir / "session.json"
+    if sess.exists():
         try:
-            return meta.stat().st_mtime
+            return sess.stat().st_mtime
         except OSError:
             pass
     try:
@@ -51,14 +58,15 @@ def _session_mtime(session_dir: Path) -> float:
 
 
 def _is_dry_run_session(session_dir: Path) -> bool:
-    plan = session_dir / "plan.json"
-    if not plan.exists():
+    doc = _session_doc(session_dir)
+    if doc is None:
         return False
-    try:
-        data = json.loads(plan.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return False
-    for sk in data.get("skills") or []:
+    for source in (doc.get("spec"), doc.get("draft_spec"), None):
+        if isinstance(source, dict):
+            for cfg in source.values():
+                if isinstance(cfg, dict) and cfg.get("dry_launch"):
+                    return True
+    for sk in doc.get("skills") or []:
         cfg = (sk or {}).get("config") or {}
         if cfg.get("dry_launch"):
             return True
@@ -88,9 +96,11 @@ def plan_cleanup(
 
     for session_dir in sorted(p for p in records_root.iterdir() if p.is_dir()):
         status = _meta_status(session_dir)
+        if status is None:
+            plan.notes.append(f"skip no session.json: {session_dir.name}")
+            continue
         if status == "running":
             plan.notes.append(f"skip running: {session_dir.name}")
-            # still allow log trim on running? safer: only trim think/patrol if huge
             if trim_logs:
                 _plan_trim_session(
                     plan,
@@ -105,7 +115,9 @@ def plan_cleanup(
         stale = max_age_sec is not None and age >= max_age_sec
         failed = include_failed and status in ("stopped",) and _looks_failed(session_dir)
         stopped = include_stopped and status == "stopped" and stale
-        dry = include_dry and _is_dry_run_session(session_dir) and (stale or status in ("stopped", "completed", "drafting"))
+        dry = include_dry and _is_dry_run_session(session_dir) and (
+            stale or status in ("stopped", "completed", "drafting")
+        )
 
         if stale or failed or stopped or dry:
             if status in ("running",):
@@ -131,12 +143,13 @@ def plan_cleanup(
 
 
 def _looks_failed(session_dir: Path) -> bool:
-    meta = session_dir / "meta.json"
+    doc = _session_doc(session_dir)
+    if not doc:
+        return False
     try:
-        data = json.loads(meta.read_text(encoding="utf-8"))
-        if int(data.get("failures") or 0) > 0:
+        if int(doc.get("failures") or 0) > 0:
             return True
-        if data.get("stopped_reason") in ("max_failures",):
+        if doc.get("stopped_reason") in ("max_failures",):
             return True
     except Exception:  # noqa: BLE001
         pass
@@ -151,23 +164,26 @@ def _plan_trim_session(
     keep_think: int,
     allow_delete_session: bool,
 ) -> None:
-    patrol = session_dir / "patrol.log"
-    if patrol.exists():
-        try:
-            mb = patrol.stat().st_size / (1024 * 1024)
-        except OSError:
-            mb = 0
-        if mb > patrol_log_max_mb:
-            plan.trim_files.append(f"{patrol} ({mb:.1f}MB -> truncate)")
+    for patrol in (session_dir / "patrol.log", session_dir / "debug" / "patrol.log"):
+        if patrol.exists():
+            try:
+                mb = patrol.stat().st_size / (1024 * 1024)
+            except OSError:
+                mb = 0
+            if mb > patrol_log_max_mb:
+                plan.trim_files.append(f"{patrol} ({mb:.1f}MB -> truncate)")
 
-    think = session_dir / "think"
-    if think.is_dir():
-        files = sorted(think.glob("patrol_briefing_*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
-        for old in files[keep_think:]:
-            plan.trim_files.append(str(old))
+    for think in (session_dir / "think", session_dir / "debug" / "think"):
+        if think.is_dir():
+            files = sorted(
+                think.glob("patrol_briefing_*.md"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for old in files[keep_think:]:
+                plan.trim_files.append(str(old))
 
-    # Optional bulky legacy artifacts
-    for name in ("ticks.jsonl", "status.md.sources.json", "campaign_summary.json", "experiment_summary.json"):
+    for name in ("debug/ticks.jsonl", "debug/token_usage.jsonl"):
         p = session_dir / name
         if p.exists() and p.stat().st_size > 5 * 1024 * 1024:
             plan.trim_files.append(str(p))
@@ -188,13 +204,11 @@ def apply_cleanup(records_root: Path, plan: CleanupPlan) -> dict[str, Any]:
             removed.append(sid)
 
     for fpath in plan.trim_files:
-        # trim_files may include "path (note)"
         raw = fpath.split(" (", 1)[0]
         path = Path(raw)
         if not path.exists():
             continue
         if path.name == "patrol.log":
-            # truncate keep last 2MB
             try:
                 data = path.read_bytes()
                 path.write_bytes(data[-2 * 1024 * 1024 :])

@@ -7,14 +7,42 @@ from typing import Any
 import yaml
 
 
-from aea.defaults import DEFAULT_CAMPAIGN_BUDGETS
+# Campaign dataclass fallbacks only apply when yaml omits fields (legacy).
+# Authoritative defaults live in aea.skills.experiment.defaults.
+_FALLBACK_BUDGETS = {"max_runs": 96, "max_llm_calls": 512, "max_wall_hours": 96.0}
 
 
 @dataclass
 class Budgets:
-    max_runs: int = int(DEFAULT_CAMPAIGN_BUDGETS["max_runs"])
-    max_llm_calls: int = int(DEFAULT_CAMPAIGN_BUDGETS["max_llm_calls"])
-    max_wall_hours: float = float(DEFAULT_CAMPAIGN_BUDGETS["max_wall_hours"])
+    max_runs: int = int(_FALLBACK_BUDGETS["max_runs"])
+    max_llm_calls: int = int(_FALLBACK_BUDGETS["max_llm_calls"])
+    max_wall_hours: float = float(_FALLBACK_BUDGETS["max_wall_hours"])
+
+
+@dataclass
+class HardwareConfig:
+    """GPU idle / ownership policy — populated from skill config."""
+
+    idle_mem_mb: int = 8000
+    idle_util_pct: int = 50
+    idle_min_free_mb: int = 4000
+    max_queue_depth: int | None = None
+    allow_other_user: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> HardwareConfig:
+        if not data:
+            return cls()
+        known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
+        cleaned: dict[str, Any] = {}
+        for k, v in data.items():
+            if k not in known:
+                continue
+            cleaned[k] = v
+        return cls(**cleaned)
 
 
 @dataclass
@@ -56,8 +84,9 @@ class ExploreConfig:
         default_factory=lambda: ["run_finished", "stalled", "plateau", "failed"]
     )
     max_new_variants_per_tick: int = 1
-    quiet_sec: float = 1800.0
-    stall_sec: float = 7200.0
+    # Fallbacks for legacy yaml; skill materialization writes explicit values.
+    quiet_sec: float = 180.0
+    stall_sec: float = 1800.0
     plateau_window: int = 3
     plateau_rel_delta: float = 0.02
 
@@ -97,8 +126,8 @@ class LLMConfig:
 class PatrolConfig:
     """Timer that wakes Pi agent (not a parallel LLM optimizer)."""
 
-    interval_sec: int = 3600
-    timeout_sec: int = 900  # max length of one Pi session
+    interval_sec: int = 300
+    timeout_sec: int = 600  # max length of one Pi session
 
 
 @dataclass
@@ -117,6 +146,8 @@ class CampaignSpec:
     explore: ExploreConfig = field(default_factory=ExploreConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     patrol: PatrolConfig = field(default_factory=PatrolConfig)
+    hardware: HardwareConfig = field(default_factory=HardwareConfig)
+    sanity_bounds: dict[str, tuple[float, float]] = field(default_factory=dict)
     report_dir: str | None = None
     state_dir: str | None = None
 
@@ -155,10 +186,9 @@ def _as_dict(obj: Any) -> dict[str, Any]:
     return {}
 
 
-def load_campaign(path: Path | str) -> CampaignSpec:
-    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+def campaign_spec_from_dict(raw: dict[str, Any]) -> CampaignSpec:
     if not isinstance(raw, dict):
-        raise ValueError(f"campaign must be a mapping: {path}")
+        raise ValueError("campaign must be a mapping")
     if not raw.get("name"):
         raise ValueError("campaign.name is required")
 
@@ -202,6 +232,8 @@ def load_campaign(path: Path | str) -> CampaignSpec:
             f"unsupported adapter={adapter!r}; only generic is supported "
             "(see docs/CONTRACT.md appendix for removed GTT adapter)"
         )
+    hardware = HardwareConfig.from_dict(_as_dict(raw.get("hardware")))
+    sanity_bounds = _parse_sanity_bounds(raw.get("sanity_bounds"))
     return CampaignSpec(
         name=str(raw["name"]),
         adapter="generic",
@@ -217,6 +249,26 @@ def load_campaign(path: Path | str) -> CampaignSpec:
         explore=explore,
         llm=llm,
         patrol=patrol,
+        hardware=hardware,
+        sanity_bounds=sanity_bounds,
         report_dir=report.get("dir") or raw.get("report_dir"),
         state_dir=raw.get("state_dir"),
     )
+
+
+def load_campaign(path: Path | str) -> CampaignSpec:
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    return campaign_spec_from_dict(raw)
+
+
+def _parse_sanity_bounds(raw: Any) -> dict[str, tuple[float, float]]:
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, tuple[float, float]] = {}
+    for key, val in raw.items():
+        if isinstance(val, (list, tuple)) and len(val) == 2:
+            try:
+                out[str(key)] = (float(val[0]), float(val[1]))
+            except (TypeError, ValueError):
+                continue
+    return out

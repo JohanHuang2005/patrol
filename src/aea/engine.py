@@ -26,9 +26,10 @@ class Engine:
         self.report_dir = spec.resolved_report_dir(project_root)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.report_dir.mkdir(parents=True, exist_ok=True)
-        self.store = StateStore(self.state_dir / "state.json")
-        self.decisions_path = self.report_dir / "decisions.jsonl"
-        self.chat_log = self.report_dir / "llm_chat.log"
+        self.store = StateStore(self.state_dir / "runtime.json")
+        # Journal trials land in report_dir/journal.jsonl via decisions_path.parent
+        self.decisions_path = self.report_dir / "journal.jsonl"
+        self.chat_log = self.report_dir / "debug" / "llm_chat.log"
         self.adapter = self._make_adapter(spec)
 
     def _make_adapter(self, spec: CampaignSpec) -> ExperimentAdapter:
@@ -76,13 +77,14 @@ class Engine:
         actions: list[dict[str, Any]] = []
         notes: list[str] = []
 
-        gpus = query_gpus()
-        excluded = gpus_excluded_other_user(gpus)
+        hw = self.spec.hardware
+        gpus = query_gpus(hardware=hw)
+        excluded = gpus_excluded_other_user(gpus, hardware=hw)
         if excluded:
             notes.append(f"excluded_other_user: {excluded} (other Linux users' compute apps)")
         requested = list(self.spec.gpus or [])
         if requested:
-            usable = set(resolve_gpu_allowlist(requested))
+            usable = set(resolve_gpu_allowlist(requested, hardware=hw))
             dropped = [i for i in requested if i not in usable]
             if dropped:
                 notes.append(
@@ -116,7 +118,7 @@ class Engine:
                 maybe_stop(state, self.spec)
                 notes.append(f"launch blocked: {reason}")
                 break
-            gpu = pick_idle_gpu(self.spec.gpus, reserved=reserved)
+            gpu = pick_idle_gpu(self.spec.gpus, reserved=reserved, hardware=hw)
             if gpu is None:
                 notes.append(
                     "no idle GPU in allowlist — launch waits; enqueue is still allowed (await_pi)"
@@ -164,7 +166,7 @@ class Engine:
 
         maybe_stop(state, self.spec)
         self.store.save(state)
-        return write_tick_artifacts(
+        write_tick_artifacts(
             spec=self.spec,
             state=state,
             report_dir=self.report_dir,
@@ -172,6 +174,8 @@ class Engine:
             notes=notes,
             gpus=gpus,
         )
+        # Hot state path (status.md is no longer persisted)
+        return self.store.path
 
     def enqueue(
         self,

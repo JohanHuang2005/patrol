@@ -17,20 +17,20 @@ _INJECTION_PATTERNS = (
 
 def get_project_boundary(store: SessionStore) -> Path | None:
     """Absolute experiment project root from approved plan, if any."""
+    from aea.skills import plan_skill_ref
+    from aea.skills.base import CAP_PROJECT_ROOT
+
     plan = store.load_plan()
-    if not plan:
+    ref = plan_skill_ref(plan, CAP_PROJECT_ROOT)
+    if ref is None:
         return None
-    for ref in plan.skills:
-        if ref.name != "experiment":
-            continue
-        root = ref.config.get("project_root")
-        if not root:
-            return None
-        p = Path(str(root))
-        if not p.is_absolute():
-            p = (store.root / p).resolve()
-        return p
-    return None
+    root = ref.config.get("project_root")
+    if not root:
+        return None
+    p = Path(str(root))
+    if not p.is_absolute():
+        p = (store.root / p).resolve()
+    return p
 
 
 def load_project_contract_for_store(store: SessionStore) -> ProjectContract | None:
@@ -131,16 +131,23 @@ def apply_whitelist_expansion(
 def apply_whitelist_expansion_to_plan(
     plan: Plan,
     proposed_keys: list[str],
+    store: SessionStore | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Update experiment skill whitelist on plan; return (new_whitelist, errors)."""
-    for ref in plan.skills:
-        if ref.name != "experiment":
-            continue
-        cfg = ref.config
-        current = list(cfg.get("whitelist") or [])
-        full = list(cfg.get("project_whitelist_full") or [])
-        new_wl, errors = apply_whitelist_expansion(current, proposed_keys, full)
-        if not errors:
-            cfg["whitelist"] = new_wl
-        return new_wl, errors
-    return [], ["no experiment skill on plan"]
+    """Update explore skill whitelist on plan; return (new_whitelist, errors)."""
+    from aea.skills import plan_skill_ref
+    from aea.skills.base import CAP_EXPLORE
+
+    ref = plan_skill_ref(plan, CAP_EXPLORE)
+    if ref is None:
+        return [], ["no explore/campaign skill on plan"]
+    cfg = ref.config
+    current = list(cfg.get("whitelist") or [])
+    full = list(cfg.get("project_whitelist_full") or [])
+    if not full and store is not None:
+        contract = load_project_contract_for_store(store)
+        if contract is not None:
+            full = list(contract.whitelist or [])
+    new_wl, errors = apply_whitelist_expansion(current, proposed_keys, full)
+    if not errors:
+        cfg["whitelist"] = new_wl
+    return new_wl, errors

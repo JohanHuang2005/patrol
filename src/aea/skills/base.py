@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from aea.session import Plan, SessionStore, SkillRef
+if TYPE_CHECKING:
+    from aea.session import Plan, SessionStore, SkillRef
+
+# Capability tags — runtime looks these up instead of hardcoding skill names.
+CAP_PROJECT_ROOT = "project_root"
+CAP_CAMPAIGN = "campaign"
+CAP_EXPLORE = "explore_supervision"
+CAP_UPLOAD = "upload"
 
 
 @dataclass
@@ -14,6 +21,8 @@ class SkillInfo:
     title: str
     description: str
     keywords: list[str] = field(default_factory=list)
+    # Declares what the skill provides so agent code can find it without name coupling.
+    capabilities: list[str] = field(default_factory=list)
 
 
 @dataclass

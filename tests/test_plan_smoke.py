@@ -50,9 +50,12 @@ def test_experiment_plan_proposes_whitelist(tmp_path: Path):
     assert exp.name == "experiment"
     assert "lr" in exp.config["whitelist"]
     assert exp.config["objective"]["primary_metric"] == "score"
-    md = store.plan_md_path.read_text(encoding="utf-8")
+    md = store.render_plan_md()
     assert "whitelist" in md
     assert "请人确认" in md
+    assert store.session_path.exists()
+    assert not (store.dir / "plan.json").exists()
+    assert not (store.dir / "meta.json").exists()
 
 
 def test_plan_upload_flow(tmp_path: Path):

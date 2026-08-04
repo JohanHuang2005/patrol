@@ -1,3 +1,3 @@
-from aea.skills.experiment.skill import ExperimentSkill
+"""Experiment skill package — import ``skill`` / ``defaults`` submodules directly."""
 
-__all__ = ["ExperimentSkill"]
+__all__ = ["defaults", "skill"]

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any
@@ -9,32 +8,74 @@ from typing import Any
 from aea.budgets import effective_budgets
 from aea.campaign import CampaignSpec
 from aea.decisions import max_queue_depth_for_gpus
-from aea.events import append_event
+from aea.events import append_journal
 from aea.explore import exhausted_directions
 from aea.gpu import GpuInfo, gpus_excluded_other_user, query_gpus, resolve_gpu_allowlist
-from aea.queue import append_jsonl, pending_queue_count
+from aea.queue import pending_queue_count
 from aea.state import CampaignState
 from aea.timefmt import format_cst
 
 
-def _verbose_records() -> bool:
-    return str(os.environ.get("AEA_VERBOSE_RECORDS", "0")).strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
-
-
 def _load_token_summary(report_dir: Path) -> dict[str, Any] | None:
-    path = report_dir / "token_usage_summary.json"
-    if not path.exists():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        return None
-    return data if isinstance(data, dict) else None
+    # Prefer debug summary; fall back to nothing in normal mode
+    for path in (
+        report_dir / "debug" / "token_usage_summary.json",
+        report_dir / "token_usage_summary.json",
+    ):
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        return data if isinstance(data, dict) else None
+    return None
+
+
+def _run_fingerprint(r: Any) -> dict[str, Any]:
+    return {
+        "run_id": r.run_id,
+        "status": r.status,
+        "best": r.metric.best if r.metric else None,
+        "final": r.metric.final if r.metric else None,
+        "primary": r.metric.primary if r.metric else None,
+        "gpu": r.gpu,
+    }
+
+
+def _progress_deltas(
+    prev: dict[str, dict[str, Any]] | None,
+    state: CampaignState,
+) -> list[dict[str, Any]]:
+    prev = prev or {}
+    deltas: list[dict[str, Any]] = []
+    for rid, r in state.runs.items():
+        cur = _run_fingerprint(r)
+        old = prev.get(rid)
+        if old is None:
+            deltas.append({"run_id": rid, "change": "new", **cur})
+            continue
+        changed = (
+            old.get("status") != cur["status"]
+            or old.get("best") != cur["best"]
+            or old.get("final") != cur["final"]
+            or old.get("primary") != cur["primary"]
+        )
+        if changed:
+            deltas.append(
+                {
+                    "run_id": rid,
+                    "change": "update",
+                    "from": {
+                        "status": old.get("status"),
+                        "best": old.get("best"),
+                        "final": old.get("final"),
+                        "primary": old.get("primary"),
+                    },
+                    "to": cur,
+                }
+            )
+    return deltas
 
 
 def write_tick_artifacts(
@@ -46,71 +87,78 @@ def write_tick_artifacts(
     notes: list[str] | None = None,
     gpus: list[GpuInfo] | None = None,
 ) -> Path:
+    """Update runtime progress journal; do not persist status.md (CLI can render on demand)."""
     report_dir.mkdir(parents=True, exist_ok=True)
-    gpus = gpus if gpus is not None else query_gpus()
-    excluded = gpus_excluded_other_user(gpus)
-    status_path = report_dir / "status.md"
+    gpus = gpus if gpus is not None else query_gpus(hardware=spec.hardware)
+    excluded = gpus_excluded_other_user(gpus, hardware=spec.hardware)
 
-    md = render_status_md(
-        spec=spec,
-        state=state,
-        gpus=gpus,
-        tick_actions=tick_actions,
-        notes=notes or [],
-        token_summary=_load_token_summary(report_dir),
-        excluded_other_user=excluded,
-    )
-    status_path.write_text(md, encoding="utf-8")
+    snap_path = report_dir / ".run_progress_snap.json"
+    prev_snap: dict[str, dict[str, Any]] = {}
+    if snap_path.exists():
+        try:
+            raw = json.loads(snap_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                prev_snap = {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+        except Exception:  # noqa: BLE001
+            prev_snap = {}
+
+    deltas = _progress_deltas(prev_snap, state)
+    cur_snap = {rid: _run_fingerprint(r) for rid, r in state.runs.items()}
+    snap_path.write_text(json.dumps(cur_snap, ensure_ascii=False), encoding="utf-8")
 
     ts = time.time()
-    tick_row = {
-        "campaign": spec.name,
-        "stopped": state.stopped,
-        "stopped_reason": state.stopped_reason,
-        "launched_runs": state.launched_runs,
-        "llm_calls": state.llm_calls,
-        "queue_len": len(state.queue_order),
-        "actions": tick_actions,
-        "excluded_other_user": excluded,
-        "idle_pool": resolve_gpu_allowlist(spec.gpus),
-        "notes": notes or [],
-        "runs": [
-            {
-                "run_id": r.run_id,
-                "status": r.status,
-                "best": r.metric.best if r.metric else None,
-                "final": r.metric.final if r.metric else None,
-                "gpu": r.gpu,
-                "started_at_cst": r.started_at_cst,
-                "finished_at_cst": r.finished_at_cst,
-            }
-            for r in state.runs.values()
-        ],
-    }
-    append_event(report_dir, kind="tick", payload=tick_row, ts=ts)
-
-    # Legacy ticks.jsonl only when verbose (old tooling / deep debug)
-    if _verbose_records():
-        append_jsonl(
-            report_dir / "ticks.jsonl",
-            {
-                "ts": ts,
-                "ts_cst": format_cst(ts),
-                **tick_row,
-                "gpus": [g.__dict__ for g in gpus],
+    if deltas or tick_actions or notes:
+        append_journal(
+            report_dir,
+            kind="run_progress",
+            payload={
+                "campaign": spec.name,
+                "stopped": state.stopped,
+                "stopped_reason": state.stopped_reason,
+                "launched_runs": state.launched_runs,
+                "llm_calls": state.llm_calls,
+                "queue_len": len(state.queue_order),
+                "deltas": deltas,
+                "actions": tick_actions,
+                "excluded_other_user": excluded,
+                "idle_pool": resolve_gpu_allowlist(spec.gpus),
+                "notes": notes or [],
             },
-        )
-        sources = {
-            "sources": [
-                {"type": "campaign", "ref": spec.name, "note": "AEA explore campaign"},
-                {"type": "state", "ref": str(state.name), "note": f"runs={len(state.runs)}"},
-            ]
-        }
-        (report_dir / "status.md.sources.json").write_text(
-            json.dumps(sources, indent=2, ensure_ascii=False), encoding="utf-8"
+            ts=ts,
         )
 
-    return status_path
+    # Debug-only fat tick dump
+    debug_dir = report_dir / "debug"
+    if debug_dir.is_dir() or (report_dir / "session.json").exists():
+        try:
+            from aea.session import SessionStore
+
+            # Infer debug from session.json if present
+            sess = report_dir / "session.json"
+            is_debug = False
+            if sess.exists():
+                doc = json.loads(sess.read_text(encoding="utf-8"))
+                is_debug = str(doc.get("records_mode") or "") == "debug"
+            if is_debug:
+                debug_dir.mkdir(parents=True, exist_ok=True)
+                from aea.queue import append_jsonl
+
+                tick_row = {
+                    "campaign": spec.name,
+                    "stopped": state.stopped,
+                    "actions": tick_actions,
+                    "runs": list(cur_snap.values()),
+                    "gpus": [g.__dict__ for g in gpus],
+                }
+                append_jsonl(
+                    debug_dir / "ticks.jsonl",
+                    {"ts": ts, "ts_cst": format_cst(ts), **tick_row},
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+    # Return a virtual status path (not written); callers may ignore
+    return report_dir / "report.md"
 
 
 def render_status_md(
@@ -135,8 +183,11 @@ def render_status_md(
     budgets = effective_budgets(state, spec)
     lines.append(f"- Launched runs: `{state.launched_runs}` / max `{budgets.max_runs}` (frozen)")
     lines.append(f"- LLM calls: `{state.llm_calls}` / max `{budgets.max_llm_calls}` (frozen)")
-    lines.append(f"- Queue: `{pending_queue_count(state)}` / max `{max_queue_depth_for_gpus(spec.gpus)}`")
-    pool = resolve_gpu_allowlist(spec.gpus)
+    lines.append(
+        f"- Queue: `{pending_queue_count(state)}` / max "
+        f"`{max_queue_depth_for_gpus(spec.gpus, hardware=spec.hardware)}`"
+    )
+    pool = resolve_gpu_allowlist(spec.gpus, hardware=spec.hardware)
     lines.append(
         f"- GPUs allowlist: `{spec.gpus if spec.gpus else 'all (any idle, this user)'}` "
         f"— usable pool `{pool}` (sessions may share; fill idle in parallel)"
@@ -179,11 +230,12 @@ def render_status_md(
     lines.append("|------:|------|--------------------:|------:|------:|-----------:|:----:|")
     allowed = set(pool)
     for g in gpus:
+        idle = g.check_idle(spec.hardware)
         if g.blocked_by_other_user:
             mark = "blocked"
-        elif g.is_idle and g.index in allowed:
+        elif idle and g.index in allowed:
             mark = "yes"
-        elif g.is_idle:
+        elif idle:
             mark = "idle*"
         else:
             mark = "no"

@@ -1,33 +1,16 @@
-"""Explore direction tracking, sanity bounds, and outcome bookkeeping."""
+"""Explore direction tracking, sanity checks, and outcome bookkeeping.
+
+Numeric sanity bound *values* are skill-owned (see
+``aea.skills.experiment.defaults``) and materialize into campaign.yaml.
+This module only applies bounds supplied by the caller / CampaignSpec.
+"""
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from aea.campaign import CampaignSpec
 from aea.state import CampaignState, RunRecord
-
-# Generic safe ranges — project-specific can extend later via contract.
-DEFAULT_SANITY: dict[str, tuple[float, float]] = {
-    "lr": (1e-8, 1.0),
-    "learning_rate": (1e-8, 1.0),
-    "batch_size": (1, 4096),
-    "epochs": (1, 10000),
-    "dropout": (0.0, 0.99),
-    "weight_decay": (0.0, 1.0),
-    "grad_clip": (0.0, 100.0),
-    "warmup_epochs": (0, 1000),
-    "n_layers": (1, 64),
-    "n_heads": (1, 64),
-    "d_model": (8, 4096),
-    "width": (1, 8192),
-    "hidden": (1, 8192),
-    "patch_len": (1, 512),
-    "stride": (1, 512),
-    "seq_len": (1, 100000),
-    "pred_len": (1, 100000),
-}
 
 DIRECTION_FAIL_LIMIT = 3
 
@@ -53,8 +36,13 @@ def parse_override_map(overrides: list[str]) -> dict[str, str]:
 
 
 def check_sanity(overrides: list[str], *, bounds: dict[str, tuple[float, float]] | None = None) -> str | None:
-    """Return reject reason if any numeric override is absurd; else None."""
-    bounds = bounds or DEFAULT_SANITY
+    """Return reject reason if any numeric override is absurd; else None.
+
+    Empty/missing ``bounds`` skips the check — skills must materialize bounds
+    into the campaign. Tests may pass skill defaults explicitly.
+    """
+    if not bounds:
+        return None
     for k, v in parse_override_map(overrides).items():
         if k not in bounds:
             continue

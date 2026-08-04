@@ -1,25 +1,42 @@
-"""Shared default budgets for long-running supervision tasks."""
+"""Session-level default budgets (wakeup / wall).
+
+Campaign / hardware / sanity defaults live in the experiment skill
+(``aea.skills.experiment.defaults``). This module only owns session schedule
+budgets and lazily re-exports campaign budget helpers for backward compatibility.
+"""
 
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from aea.session import Plan
-
-# ~4 days background run: enough patrol wakeups @ 5–15 min and explore enqueue headroom.
-DEFAULT_CAMPAIGN_BUDGETS: dict[str, float | int] = {
-    "max_runs": 96,
-    "max_llm_calls": 512,
-    "max_wall_hours": 96.0,
-}
 
 DEFAULT_SESSION_BUDGETS: dict[str, float | int] = {
     "max_wakeups": 1500,
     "max_wall_hours": 96.0,
     "max_failures": 40,
 }
+
+
+def _campaign_defaults_mod() -> Any:
+    # Import submodule directly to avoid pulling skill plugins at import time.
+    from aea.skills.experiment import defaults as mod
+
+    return mod
+
+
+def __getattr__(name: str) -> Any:
+    if name == "DEFAULT_CAMPAIGN_BUDGETS":
+        return _campaign_defaults_mod().DEFAULT_CAMPAIGN_BUDGETS
+    if name == "propose_campaign_budgets":
+        return _campaign_defaults_mod().propose_campaign_budgets
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def propose_campaign_budgets(nl: str, *, wall_hours: float | None = None) -> dict[str, float | int]:
+    return _campaign_defaults_mod().propose_campaign_budgets(nl, wall_hours=wall_hours)
 
 
 def apply_nl_budget_hints(plan: Plan, nl: str) -> None:
@@ -52,36 +69,3 @@ def apply_nl_budget_hints(plan: Plan, nl: str) -> None:
         int(DEFAULT_SESSION_BUDGETS["max_wakeups"]),
         int(wall_h * 3600 / max(interval, 60)) + 64,
     )
-
-
-def propose_campaign_budgets(nl: str, *, wall_hours: float | None = None) -> dict[str, float | int]:
-    """Campaign-level budgets (runs / llm_calls / wall) for experiment skill config."""
-    out = dict(DEFAULT_CAMPAIGN_BUDGETS)
-    text = nl.lower()
-    wall = wall_hours if wall_hours is not None else float(out["max_wall_hours"])
-
-    m = re.search(r"(\d+)\s*天", nl)
-    if m:
-        wall = float(int(m.group(1)) * 24)
-    elif re.search(r"(\d+)\s*小时", nl):
-        m = re.search(r"(\d+)\s*小时", nl)
-        if m:
-            wall = float(int(m.group(1)))
-    elif re.search(r"长跑|long\s*run|后台", nl, re.I):
-        wall = float(DEFAULT_CAMPAIGN_BUDGETS["max_wall_hours"])
-
-    out["max_wall_hours"] = wall
-
-    m = re.search(r"max[_\s-]?runs?\s*[:=]?\s*(\d+)", text)
-    if m:
-        out["max_runs"] = int(m.group(1))
-    m = re.search(r"max[_\s-]?llm[_\s-]?calls?\s*[:=]?\s*(\d+)", text)
-    if m:
-        out["max_llm_calls"] = int(m.group(1))
-    elif wall >= 72:
-        out["max_llm_calls"] = max(int(out["max_llm_calls"]), int(wall * 4))
-
-    if wall >= 72 and not re.search(r"max[_\s-]?runs?\s*[:=]?\s*\d+", text):
-        out["max_runs"] = max(int(out["max_runs"]), int(wall * 0.8))
-
-    return out

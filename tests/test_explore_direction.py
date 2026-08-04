@@ -8,6 +8,7 @@ from pathlib import Path
 from aea.campaign import CampaignSpec, ExploreConfig, LaunchBlock, Objective
 from aea.decisions import enqueue_from_pi
 from aea.explore import DIRECTION_FAIL_LIMIT, check_sanity, record_explore_outcome
+from aea.skills.experiment.defaults import DEFAULT_SANITY
 from aea.state import CampaignState, MetricSnapshot, RunRecord
 
 
@@ -17,6 +18,7 @@ def _spec(higher: bool = True) -> CampaignSpec:
         objective=Objective(primary_metric="score", higher_is_better=higher),
         explore=ExploreConfig(whitelist=["lr", "width", "batch_size"]),
         seed_queue=[LaunchBlock(slug="b", variant="d", seed=0)],
+        sanity_bounds=dict(DEFAULT_SANITY),
     )
 
 
@@ -36,9 +38,12 @@ def _parent(state: CampaignState, *, best: float = 0.8) -> str:
 
 
 def test_sanity_rejects_absurd_batch():
-    assert check_sanity(["batch_size=70000"]) is not None
-    assert check_sanity(["batch_size=64"]) is None
-    assert check_sanity(["lr=0.001"]) is None
+    bounds = DEFAULT_SANITY
+    assert check_sanity(["batch_size=70000"], bounds=bounds) is not None
+    assert check_sanity(["batch_size=64"], bounds=bounds) is None
+    assert check_sanity(["lr=0.001"], bounds=bounds) is None
+    # No skill bounds → skip (agent does not own defaults)
+    assert check_sanity(["batch_size=70000"]) is None
 
 
 def test_direction_exhausted_after_three_worse(tmp_path: Path):
@@ -76,7 +81,8 @@ def test_direction_exhausted_after_three_worse(tmp_path: Path):
         decisions_path=decisions,
     )
     assert fourth is None
-    text = decisions.read_text(encoding="utf-8")
+    journal = tmp_path / "journal.jsonl"
+    text = journal.read_text(encoding="utf-8")
     assert "direction_exhausted" in text
 
 
@@ -131,4 +137,4 @@ def test_sanity_reject_via_enqueue(tmp_path: Path):
         decisions_path=decisions,
     )
     assert child is None
-    assert "sanity_bounds" in decisions.read_text(encoding="utf-8")
+    assert "sanity_bounds" in (tmp_path / "journal.jsonl").read_text(encoding="utf-8")

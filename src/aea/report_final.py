@@ -1,4 +1,4 @@
-"""Final report generation — md/txt always; canvas optional."""
+"""Final report generation — report.md on demand (progress + results)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from aea.events import count_events, events_path
+from aea.events import count_events, iter_journal, journal_path
 from aea.session import SessionStore
 from aea.skills import get_skill
 from aea.timefmt import format_cst
@@ -23,6 +23,7 @@ def generate_report(store: SessionStore) -> dict[str, str]:
         "",
         f"- generated_at: {format_cst()}",
         f"- status: {meta.status if meta else '?'}",
+        f"- records_mode: {store.records_mode}",
         f"- created_at: {created}",
         f"- updated_at: {updated}",
         f"- wakeups: {meta.wakeups if meta else 0}",
@@ -42,36 +43,97 @@ def generate_report(store: SessionStore) -> dict[str, str]:
         f"- adjust_log: {json.dumps(sch.adjust_log[-10:], ensure_ascii=False)}",
         "",
     ]
+    if plan and plan.intent:
+        intent = plan.resolved_intent()
+        if intent.proposal_notes:
+            lines += [
+                "## Intent / proposal notes",
+                "```json",
+                json.dumps(intent.proposal_notes, ensure_ascii=False, indent=2),
+                "```",
+                "",
+            ]
     if plan:
         for ref in plan.skills:
             lines.append(get_skill(ref.name).report_section(store, ref))
             lines.append("")
 
-    if store.brief_path.exists():
-        lines += ["## Brief", store.brief_path.read_text(encoding="utf-8"), ""]
+    brief = store.load_brief()
+    if brief:
+        lines += ["## Brief", brief, ""]
+
+    # Compact journal digests for progress / config / think
+    trials = list(iter_journal(store.dir, kinds={"trial"}))
+    progresses = list(iter_journal(store.dir, kinds={"run_progress"}))
+    thinks = list(iter_journal(store.dir, kinds={"think"}))
+    revises = list(iter_journal(store.dir, kinds={"spec_revise"}))
+
+    lines += ["## Progress (run_progress deltas)", ""]
+    if not progresses:
+        lines.append("_No run_progress events yet._")
+    else:
+        for row in progresses[-20:]:
+            deltas = row.get("deltas") or []
+            lines.append(
+                f"- `{row.get('ts_cst')}` launched={row.get('launched_runs')} "
+                f"queue={row.get('queue_len')} deltas={len(deltas)}"
+            )
+            for d in deltas[:8]:
+                lines.append(f"  - `{json.dumps(d, ensure_ascii=False)}`")
+    lines.append("")
+
+    lines += ["## Config changes (spec_revise)", ""]
+    if not revises:
+        lines.append("_None._")
+    else:
+        for row in revises[-20:]:
+            lines.append(f"- `{row.get('ts_cst')}` {row.get('summary') or row.get('change_kind')}")
+    lines.append("")
+
+    lines += ["## Trials (enqueue decisions)", ""]
+    if not trials:
+        lines.append("_None._")
+    else:
+        for row in trials[-30:]:
+            lines.append(
+                f"- `{row.get('ts_cst')}` action={row.get('action')} "
+                f"reason={row.get('reason')} child={row.get('child_run_id')}"
+            )
+    lines.append("")
+
+    lines += ["## Compressed think", ""]
+    if not thinks:
+        lines.append("_None._")
+    else:
+        for row in thinks[-10:]:
+            summary = str(row.get("summary") or "")[:400]
+            lines.append(f"- `{row.get('ts_cst')}` {summary}")
+    lines.append("")
 
     n_events = count_events(store.dir)
-    if n_events == 0 and store.transcript_path.exists():
-        n_events = sum(1 for _ in store.transcript_path.open(encoding="utf-8"))
-    n_changes = len(list((store.dir / "changes").glob("*.json"))) if (store.dir / "changes").exists() else 0
     lines += [
         "## Audit",
-        f"- events: {n_events} (`{events_path(store.dir)}`)",
-        f"- change_files: {n_changes}",
-        f"- decisions_jsonl: `{store.dir / 'decisions.jsonl'}`",
+        f"- journal_events: {n_events} (`{journal_path(store.dir)}`)",
+        f"- runtime: `{store.runtime_path}`",
+        f"- session: `{store.session_path}`",
         "",
     ]
 
     md = "\n".join(lines)
     store.report_path.write_text(md, encoding="utf-8")
-    store.report_txt_path.write_text(md, encoding="utf-8")
 
     from aea.token_usage import ensure_token_usage_summary
 
     ensure_token_usage_summary(store)
 
-    out = {"report_md": str(store.report_path), "report_txt": str(store.report_txt_path)}
-    canvas = _maybe_write_canvas(store, plan.goal if plan else store.session_id, meta.status if meta else "", n_events, n_changes)
+    out = {"report_md": str(store.report_path)}
+    canvas = _maybe_write_canvas(
+        store,
+        plan.goal if plan else store.session_id,
+        meta.status if meta else "",
+        n_events,
+        len(revises),
+    )
     if canvas:
         out["canvas"] = canvas
     return out
@@ -101,8 +163,8 @@ export default function AeaSessionReport() {{
       <Text tone="secondary">session {store.session_id}</Text>
       <Grid columns={{3}} gap={{12}}>
         <Stat label="status" value={json.dumps(status)} />
-        <Stat label="events" value="{n_events}" />
-        <Stat label="changes" value="{n_changes}" />
+        <Stat label="journal" value="{n_events}" />
+        <Stat label="spec_revise" value="{n_changes}" />
       </Grid>
       <Text>Goal: {{{goal_lit}}}</Text>
       <Text tone="secondary">generated {format_cst()}</Text>
@@ -110,8 +172,8 @@ export default function AeaSessionReport() {{
         headers={{["artifact", "path"]}}
         rows={{[
           ["report.md", {json.dumps(str(store.report_path))}],
-          ["events.jsonl", {json.dumps(str(events_path(store.dir)))}],
-          ["plan", {json.dumps(str(store.plan_md_path))}],
+          ["journal.jsonl", {json.dumps(str(journal_path(store.dir)))}],
+          ["session.json", {json.dumps(str(store.session_path))}],
         ]}}
       />
     </Stack>

@@ -11,10 +11,9 @@
 
 **Actions**:
 1. Check GPU table + `excluded_other_user` in `status.md`.
-2. Tune env (see [DEPLOY.md](DEPLOY.md#gpu-策略)):
-   - `AEA_GPU_IDLE_MEM_MB` (default 8000)
-   - `AEA_GPU_IDLE_UTIL` (default 50)
-   - `AEA_GPU_IDLE_MIN_FREE_MB` (default 4000)
+2. Prefer editing skill defaults (`src/aea/skills/experiment/defaults.py` → `DEFAULT_HARDWARE`)
+   or the session plan `hardware` block; optional env overrides (see [DEPLOY.md](DEPLOY.md)):
+   - `AEA_GPU_IDLE_MEM_MB` / `AEA_GPU_IDLE_UTIL` / `AEA_GPU_IDLE_MIN_FREE_MB`
    - `AEA_GPU_OWNER_USER` if login detection is wrong
 3. Prefer subset: NL `gpu 0` before approve (still excluded if other user occupies it).
 4. Dry run: NL `干跑` / `dry_launch true` — no real GPU needed.
@@ -24,7 +23,7 @@
 **Symptom**: Many `queued` runs with `await_gpu`, Pi keeps enqueueing, configs feel outdated vs latest `done` runs.
 
 **Design**:
-- Queue depth capped at `AEA_MAX_QUEUE_DEPTH` (default `max(2, 2×GPU allowlist size)`). When full, `aea_enqueue` returns skip reason `queue_backpressure`.
+- Queue depth from skill `hardware.max_queue_depth` (or `max(2, 2×GPU)`); optional `AEA_MAX_QUEUE_DEPTH` env override. When full, `aea_enqueue` returns skip reason `queue_backpressure`.
 - New enqueue from the same parent **replaces** its pending queued siblings (status `skipped`, reason `superseded_by_new_enqueue_from:…`). Latest Pi hypothesis wins; already-running children are untouched.
 
 **Actions**:

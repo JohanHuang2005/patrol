@@ -52,31 +52,40 @@ flowchart TB
 |-------|--------|----------------|
 | Plan | `plan.py` | NL → draft plan; approve freezes config |
 | Session | `session.py` | `records/<session_id>/` layout, meta, schedule |
-| Skill | `skills/experiment/` | Materialize campaign yaml; `on_tick` → Engine |
-| Engine | `engine.py` | Monitor runs, launch queue, **no built-in LLM explore** |
+| Skill | `skills/experiment/` | **Owns** hardware/sanity/explore/budget defaults; materialize campaign; `on_tick` → Engine |
+| Engine | `engine.py` | Monitor runs, launch queue; reads skill policy from campaign yaml |
 | Adapter | `adapters/generic.py` | Launch via contract; write `run_manifest.json` |
 | Monitor | `monitor.py` | Read `metrics.jsonl`, infer done/failed/stalled |
-| Guardrails | `guardrails.py` | Whitelist-only overrides; project boundary |
+| Guardrails | `guardrails.py` | Whitelist-only overrides; project boundary via skill capability |
 | Pi | `.pi/extensions/aea/` | Patrol decisions via `aea_enqueue` / `aea_plan_revise` |
+
+### Skill vs agent vs project
+
+```
+Skill     = device + supervision policy (hardware, sanity, explore, budgets) + draft heuristics
+Project   = aea.project.yaml (launch, metric, whitelist) + training scripts
+Agent     = session lifecycle, engine, GPU query mechanism, guardrail enforcement
+```
+
+Skills are auto-discovered (`skills/*/skill.py`) and looked up by **capability**
+(`project_root`, `campaign`, `explore_supervision`, …), not hard-coded names.
 
 ## Audit trail (`records/<session_id>/`)
 
-Lean layout for **new** sessions (old sessions remain readable):
+SSOT layout (pinned `records_mode` at create; no legacy file-name compat):
 
 | File | Purpose |
 |------|---------|
-| `meta.json` | Session status, wakeups, Beijing-time created/updated |
-| `plan.json` / `plan.md` | Approved plan snapshot |
-| `campaign.from_plan.yaml` | Internal run spec (frozen at approve) |
-| `state.json` | Runs (id/status/gpu/metrics/started/finished CST), queue, frozen budgets, explore_dirs |
-| `events.jsonl` | Unified tick / decision / transcript / change events (Beijing `ts_cst`) |
-| `status.md` | Human-readable latest snapshot (from state + GPUs) |
-| `decisions.jsonl` | Enqueue skip/reject audit (dual-write; also in events) |
-| `report.md` | On-demand via `aea report` (includes run×metric comparison table) |
-| `token_usage_summary.json` | Token totals after tick/report |
+| `session.json` | brief, meta, schedule, **intent** (semantic), `draft_spec` / frozen **spec** (executable), `records_mode` |
+| `runtime.json` | Engine hot state: runs, queue, frozen budgets, explore_dirs |
+| `journal.jsonl` | Incremental only: `lifecycle` / `spec_revise` / `trial` / `run_progress` / `think` |
+| `report.md` | On-demand via `aea report` / `aea supervise report` (progress + results) |
 
-Optional / verbose (`AEA_VERBOSE_RECORDS=1`): `ticks.jsonl`, `transcript.jsonl`, `changes/`, bulky summaries.
-Rolling: `think/patrol_briefing_*.md` keeps last `AEA_KEEP_THINK` (default 5).
+`status.md` / `plan.md` are **not** persisted (render on demand).  
+Debug mode (`records_mode=debug` or create-time `AEA_RECORDS_MODE=debug`): extra `debug/` (ticks, token usage, patrol.log, briefings). Replaces `AEA_VERBOSE_RECORDS`.
+
+Outer agents (Cursor/Codex/Claude) should use `.cursor/skills/aea-caller` intents: **start / report / stop**.
+
 Patrol ops digest includes `explore_history` (prior trial configs → metric/outcome/hypothesis)
 so Pi can condition new enqueues on what already failed or worked.
 
@@ -84,14 +93,16 @@ Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sess
 
 ### GPU ownership
 
+- Idle thresholds / queue depth default from **experiment skill** (`hardware` in frozen `spec` → in-memory CampaignSpec).
 - Boundary is **this Linux user vs others** (`AEA_GPU_OWNER_USER`, default login/`USER`).
+- Optional ops env overrides: `AEA_GPU_*`, `AEA_MAX_QUEUE_DEPTH` (when set, override skill values).
 - GPUs with other users' compute apps → `excluded_other_user`, never launched on.
 - Empty `gpus` = share idle pool among this user's sessions (not one-session-one-card lock).
 
 ### Explore constraints
 
 - Same override-key **direction** with ≥3 consecutive primary-metric regressions → enqueue skip `direction_exhausted`.
-- Absurd numeric overrides rejected via sanity bounds (`sanity_bounds:…`).
+- Absurd numeric overrides rejected via skill-owned sanity bounds materialized into campaign (`sanity_bounds:…`).
 
 ## Config change channels (guardrails)
 

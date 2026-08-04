@@ -6,8 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from aea.events import iter_journal
 from aea.plan import plan_approve, plan_revise, plan_start
-from aea.session import SessionMeta
 
 
 def _setup_toy(root: Path) -> None:
@@ -51,10 +51,5 @@ def test_running_revise_expands_whitelist(tmp_path: Path):
     assert "width" in new_wl
     assert store.load_meta().status == "running"
 
-    changes = list((store.dir / "changes").glob("*.json"))
-    kinds = []
-    for p in changes:
-        import json
-
-        kinds.append(json.loads(p.read_text(encoding="utf-8")).get("kind"))
+    kinds = [row.get("change_kind") for row in iter_journal(store.dir, kinds={"spec_revise"})]
     assert "whitelist_expand" in kinds

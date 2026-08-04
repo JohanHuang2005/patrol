@@ -1,3 +1,10 @@
+"""GPU query / idle heuristics.
+
+Threshold defaults are skill-owned (CampaignSpec.hardware). Env vars
+(AEA_GPU_*) remain optional ops overrides when a HardwareConfig field is
+not supplied by the caller.
+"""
+
 from __future__ import annotations
 
 import os
@@ -5,6 +12,10 @@ import pwd
 import re
 import subprocess
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from aea.campaign import HardwareConfig
 
 
 def _env_int(name: str, default: int) -> int:
@@ -17,19 +28,31 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-def idle_mem_threshold_mb() -> int:
+def idle_mem_threshold_mb(hardware: HardwareConfig | None = None) -> int:
     """Max used memory (MB) for a GPU to count as idle when util is low."""
-    return _env_int("AEA_GPU_IDLE_MEM_MB", 8000)
+    if os.environ.get("AEA_GPU_IDLE_MEM_MB"):
+        return _env_int("AEA_GPU_IDLE_MEM_MB", 8000)
+    if hardware is not None:
+        return int(hardware.idle_mem_mb)
+    return 8000
 
 
-def idle_util_threshold_pct() -> int:
+def idle_util_threshold_pct(hardware: HardwareConfig | None = None) -> int:
     """Max GPU utilization % for idle when enough free memory."""
-    return _env_int("AEA_GPU_IDLE_UTIL", 50)
+    if os.environ.get("AEA_GPU_IDLE_UTIL"):
+        return _env_int("AEA_GPU_IDLE_UTIL", 50)
+    if hardware is not None:
+        return int(hardware.idle_util_pct)
+    return 50
 
 
-def idle_min_free_mb() -> int:
+def idle_min_free_mb(hardware: HardwareConfig | None = None) -> int:
     """Minimum free memory (MB) required for idle-by-util path."""
-    return _env_int("AEA_GPU_IDLE_MIN_FREE_MB", 4000)
+    if os.environ.get("AEA_GPU_IDLE_MIN_FREE_MB"):
+        return _env_int("AEA_GPU_IDLE_MIN_FREE_MB", 4000)
+    if hardware is not None:
+        return int(hardware.idle_min_free_mb)
+    return 4000
 
 
 def owner_username() -> str:
@@ -51,10 +74,14 @@ def owner_username() -> str:
         return ""
 
 
-def allow_other_user() -> bool:
+def allow_other_user(hardware: HardwareConfig | None = None) -> bool:
     """If true, do not exclude GPUs that have other users' compute apps."""
-    raw = os.environ.get("AEA_GPU_ALLOW_OTHER_USER", "0")
-    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+    raw = os.environ.get("AEA_GPU_ALLOW_OTHER_USER")
+    if raw is not None and str(raw).strip():
+        return str(raw).strip().lower() in ("1", "true", "yes", "on")
+    if hardware is not None:
+        return bool(hardware.allow_other_user)
+    return False
 
 
 @dataclass
@@ -73,25 +100,29 @@ class GpuInfo:
     def free_mb(self) -> int:
         return max(0, self.mem_total_mb - self.mem_used_mb)
 
-    @property
-    def is_idle(self) -> bool:
+    def check_idle(self, hardware: HardwareConfig | None = None) -> bool:
         """Heuristic: low util with headroom, or no procs and modest baseline mem.
 
         GPUs blocked by other users are never idle for AEA (unless allow_other_user).
         """
         if self.blocked_by_other_user:
             return False
-        mem_cap = idle_mem_threshold_mb()
-        util_cap = idle_util_threshold_pct()
-        min_free = idle_min_free_mb()
+        mem_cap = idle_mem_threshold_mb(hardware)
+        util_cap = idle_util_threshold_pct(hardware)
+        min_free = idle_min_free_mb(hardware)
         if self.util_pct < util_cap and self.free_mb >= min_free:
             return True
         if self.processes == 0 and self.mem_used_mb < mem_cap and self.util_pct < util_cap:
             return True
         return False
 
+    @property
+    def is_idle(self) -> bool:
+        """Idle under env/default thresholds (no skill hardware context)."""
+        return self.check_idle(None)
 
-def query_gpus() -> list[GpuInfo]:
+
+def query_gpus(*, hardware: HardwareConfig | None = None) -> list[GpuInfo]:
     try:
         out = subprocess.check_output(
             [
@@ -106,7 +137,7 @@ def query_gpus() -> list[GpuInfo]:
         return []
 
     me = owner_username()
-    allow_others = allow_other_user()
+    allow_others = allow_other_user(hardware)
     gpus: list[GpuInfo] = []
     for line in out.strip().splitlines():
         parts = [p.strip() for p in line.split(",")]
@@ -202,12 +233,20 @@ def _count_compute_procs(gpu_index: int) -> int:
     return len(_compute_apps(gpu_index))
 
 
-def gpus_excluded_other_user(infos: list[GpuInfo] | None = None) -> list[int]:
-    infos = infos if infos is not None else query_gpus()
+def gpus_excluded_other_user(
+    infos: list[GpuInfo] | None = None,
+    *,
+    hardware: HardwareConfig | None = None,
+) -> list[int]:
+    infos = infos if infos is not None else query_gpus(hardware=hardware)
     return [g.index for g in infos if g.blocked_by_other_user]
 
 
-def resolve_gpu_allowlist(allowed: list[int] | None = None) -> list[int]:
+def resolve_gpu_allowlist(
+    allowed: list[int] | None = None,
+    *,
+    hardware: HardwareConfig | None = None,
+) -> list[int]:
     """Return usable GPU indices after excluding other-user compute apps.
 
     Empty allowlist means \"any idle GPU owned/available to this user\" —
@@ -215,22 +254,27 @@ def resolve_gpu_allowlist(allowed: list[int] | None = None) -> list[int]:
     Explicit allowlist is a preferred/restricted subset, still filtered for
     other-user occupancy.
     """
-    infos = query_gpus()
+    infos = query_gpus(hardware=hardware)
     usable = {g.index for g in infos if not g.blocked_by_other_user}
     if allowed:
         return [i for i in allowed if i in usable]
     return sorted(usable)
 
 
-def pick_idle_gpu(allowed: list[int] | None = None, reserved: set[int] | None = None) -> int | None:
+def pick_idle_gpu(
+    allowed: list[int] | None = None,
+    reserved: set[int] | None = None,
+    *,
+    hardware: HardwareConfig | None = None,
+) -> int | None:
     reserved = reserved or set()
-    pool = resolve_gpu_allowlist(allowed)
-    infos = {g.index: g for g in query_gpus()}
+    pool = resolve_gpu_allowlist(allowed, hardware=hardware)
+    infos = {g.index: g for g in query_gpus(hardware=hardware)}
     for idx in pool:
         if idx in reserved:
             continue
         info = infos.get(idx)
-        if info and info.is_idle:
+        if info and info.check_idle(hardware):
             return idx
     return None
 

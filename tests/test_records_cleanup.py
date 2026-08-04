@@ -12,25 +12,31 @@ from aea.records_cleanup import apply_cleanup, plan_cleanup
 def _session(root: Path, name: str, *, status: str, dry: bool = False, age_days: float = 40) -> Path:
     d = root / name
     d.mkdir(parents=True)
-    meta = {
+    now = time.time() - age_days * 86400
+    doc = {
         "session_id": name,
+        "records_mode": "normal",
         "status": status,
-        "created_at": time.time() - age_days * 86400,
-        "updated_at": time.time() - age_days * 86400,
+        "created_at": now,
+        "updated_at": now,
         "wakeups": 1,
         "failures": 0,
-    }
-    (d / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
-    plan = {
-        "goal": "t",
+        "brief": "",
+        "intent": {"goal": "t", "success_criteria": "", "notes": "", "proposal_notes": {}, "review_checklist": []},
+        "schedule": {},
+        "budgets": {},
         "skills": [{"name": "experiment", "config": {"dry_launch": dry}}],
+        "draft_spec": {"experiment": {"dry_launch": dry}},
+        "spec": {"experiment": {"dry_launch": dry}} if status != "drafting" else {},
+        "version": 1,
+        "goal": "t",
+        "success_criteria": "",
+        "notes": "",
     }
-    (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
-    # backdate mtime
-    old = time.time() - age_days * 86400
+    (d / "session.json").write_text(json.dumps(doc), encoding="utf-8")
     import os
 
-    os.utime(d / "meta.json", (old, old))
+    os.utime(d / "session.json", (now, now))
     return d
 
 

@@ -2,12 +2,28 @@
 
 ## Add a skill
 
-1. `src/aea/skills/<name>/skill.py` — implement hooks in `skills/base.py`
-2. `src/aea/skills/<name>/SKILL.md` — short doc
-3. Register in `src/aea/skills/__init__.py`
-4. Add a test under `tests/`
+1. Create `src/aea/skills/<name>/skill.py` — implement hooks in `skills/base.py`
+2. Declare `capabilities` on `SkillInfo` (e.g. `project_root`, `campaign`, `upload`)
+3. Put device/task policy defaults in the skill package (e.g. `defaults.py`), not in `src/aea/*.py`
+4. Add `SKILL.md` — short doc (documentation only; not loaded at runtime)
+5. Add a test under `tests/`
+
+Skills are **auto-discovered** from `src/aea/skills/*/skill.py` (classes named `*Skill`).
+No manual edit of `skills/__init__.py` is required.
 
 Skills are **Python plugins**. `SKILL.md` is documentation only.
+
+### Config ownership (option A)
+
+| Lives in skill | Lives in agent runtime |
+|----------------|------------------------|
+| Hardware idle thresholds, queue depth | Session schedule / wakeups |
+| Sanity bounds, explore/patrol timing | GPU query mechanism (`nvidia-smi`) |
+| Campaign budgets, NL draft heuristics | Guardrails enforcement, engine loop |
+| Task-specific keywords / project discovery | Capability lookup, plan lifecycle |
+
+`aea.project.yaml` remains the **experiment project contract** (launch command, metric,
+whitelist). Skills draft plans from that contract + their own policy defaults.
 
 ## Dev
 

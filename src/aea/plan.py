@@ -7,15 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from aea.session import Plan, SessionMeta, SessionStore, SkillRef
-from aea.skills import draft_skill_configs, get_skill, list_skills, suggest_skills
-from aea.skills.base import apply_nl_schedule_hints
+from aea.skills import draft_skill_configs, get_skill, list_skills, plan_skill_ref, suggest_skills
+from aea.skills.base import CAP_CAMPAIGN, CAP_EXPLORE, CAP_PROJECT_ROOT, CAP_UPLOAD, apply_nl_schedule_hints
 from aea.defaults import apply_nl_budget_hints, propose_campaign_budgets
 from aea.transcript import append_event
 from aea.changes import record_change
 from aea.guardrails import apply_whitelist_expansion_to_plan
-from aea.skills.experiment.skill import _ensure_plan_campaign
-
-
 def plan_start(
     aea_root: Path,
     text: str,
@@ -23,8 +20,9 @@ def plan_start(
     skills: list[str] | None = None,
     workdir: str | None = None,
     project_root: str | None = None,
+    records_mode: str | None = None,
 ) -> SessionStore:
-    store = SessionStore.create(aea_root, title_hint=text[:48])
+    store = SessionStore.create(aea_root, title_hint=text[:48], records_mode=records_mode)
     store.write_brief(text)
     now = time.time()
     meta = SessionMeta(
@@ -32,6 +30,7 @@ def plan_start(
         status="drafting",
         created_at=now,
         updated_at=now,
+        records_mode=store.records_mode,
     )
     store.save_meta(meta)
 
@@ -103,9 +102,9 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
             chosen_names = [s.name for s in prev.skills] or [suggest_skills(text)[0][0]]
 
     ctx: dict[str, Any] = {"aea_root": str(store.root)}
-    for s in prev.skills:
-        if s.name == "experiment" and s.config.get("project_root"):
-            ctx["project_root"] = s.config["project_root"]
+    prev_project = plan_skill_ref(prev, CAP_PROJECT_ROOT)
+    if prev_project and prev_project.config.get("project_root"):
+        ctx["project_root"] = prev_project.config["project_root"]
 
     payloads = draft_skill_configs(text, chosen_names, ctx)
     new_skills: list[SkillRef] = []
@@ -139,15 +138,14 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
 
     whitelist_expand_errors: list[str] = []
     if was_running:
-        for ref in plan.skills:
-            if ref.name != "experiment":
-                continue
-            prev_exp = prev_by_name.get("experiment")
+        ref = plan_skill_ref(plan, CAP_EXPLORE)
+        prev_exp = plan_skill_ref(prev, CAP_EXPLORE)
+        if ref is not None:
             prev_wl = list((prev_exp.config.get("whitelist") if prev_exp else []) or [])
             new_wl = list(ref.config.get("whitelist") or [])
             proposed = [k for k in new_wl if k not in prev_wl]
             if proposed:
-                _, errs = apply_whitelist_expansion_to_plan(plan, proposed)
+                _, errs = apply_whitelist_expansion_to_plan(plan, proposed, store=store)
                 whitelist_expand_errors.extend(errs)
                 if not errs:
                     record_change(
@@ -157,7 +155,9 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
                         payload={"added": proposed, "whitelist": ref.config.get("whitelist")},
                     )
                     try:
-                        _ensure_plan_campaign(store, dict(ref.config))
+                        from aea.skills.experiment.skill import build_campaign_spec
+
+                        build_campaign_spec(store, dict(ref.config))
                     except ValueError:
                         pass
 
@@ -171,6 +171,9 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         meta.status = "drafting"
         store.save_meta(meta)
     store.save_plan(plan)
+    if was_running:
+        # Keep frozen executable spec in sync after running revise (e.g. whitelist expand)
+        store.freeze_spec_from_draft()
     append_event(store, role="user", content=text, event_type="plan_revise")
     record_change(
         store,
@@ -212,6 +215,18 @@ def plan_approve(store: SessionStore) -> Plan:
     store.save_schedule(sch)
     plan.schedule = sch
     store.save_plan(plan, snapshot=True)
+    store.freeze_spec_from_draft()
+    # Materialize in-memory campaign (debug may export yaml)
+    from aea.skills import plan_skill_ref as _plan_skill_ref
+
+    camp = _plan_skill_ref(plan, CAP_CAMPAIGN)
+    if camp is not None:
+        try:
+            from aea.skills.experiment.skill import build_campaign_spec
+
+            build_campaign_spec(store, dict(camp.config))
+        except ValueError:
+            pass
 
     append_event(store, role="system", content="Plan approved", event_type="plan_approve")
     record_change(store, kind="plan_approve", summary="Plan approved", payload=plan.to_dict())
@@ -231,9 +246,10 @@ def plan_get(store: SessionStore) -> dict[str, Any]:
     return {
         "session_id": store.session_id,
         "dir": str(store.dir),
+        "records_mode": store.records_mode,
         "meta": meta.to_dict() if meta else None,
         "plan": plan.to_dict() if plan else None,
-        "plan_md": store.plan_md_path.read_text(encoding="utf-8") if store.plan_md_path.exists() else None,
+        "plan_md": store.render_plan_md() if plan else None,
         "available_skills": [s.__dict__ for s in list_skills()],
     }
 
@@ -245,9 +261,13 @@ def plan_get_for_cli(store: SessionStore, *, full: bool = False) -> dict[str, An
 
 
 def _default_success_criteria(text: str, skill_names: list[str]) -> str:
-    if "upload" in skill_names:
+    from aea.skills import skills_with_capability
+
+    upload_names = set(skills_with_capability(CAP_UPLOAD))
+    campaign_names = set(skills_with_capability(CAP_CAMPAIGN))
+    if upload_names.intersection(skill_names):
         return "每次周期成功将指定文件传到目标位置并通过校验；失败可重试并缩短巡检间隔。"
-    if "experiment" in skill_names:
+    if campaign_names.intersection(skill_names):
         return "在预算内提升计划目标指标（或降低误差）；记录全部探索决策与对话。"
     return text.strip()[:300] or "完成用户描述的周期任务并留下可审计记录。"
 
@@ -258,8 +278,8 @@ def _selection_notes(chosen: list[tuple[str, float]]) -> str:
 
 
 def _sync_experiment_budgets(plan: Plan, nl: str) -> None:
-    """Align experiment skill campaign budgets with session plan budgets."""
-    for ref in plan.skills:
-        if ref.name != "experiment":
-            continue
-        ref.config["budgets"] = propose_campaign_budgets(nl, wall_hours=plan.budgets.max_wall_hours)
+    """Align campaign skill budgets with session plan budgets."""
+    ref = plan_skill_ref(plan, CAP_CAMPAIGN)
+    if ref is None:
+        return
+    ref.config["budgets"] = propose_campaign_budgets(nl, wall_hours=plan.budgets.max_wall_hours)

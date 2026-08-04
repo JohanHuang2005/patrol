@@ -53,7 +53,7 @@ def test_env_thresholds(monkeypatch):
 def test_pick_idle_gpu_mock(monkeypatch):
     g0 = GpuInfo(index=0, name="a", mem_total_mb=81920, mem_used_mb=100, util_pct=0, processes=0)
     g1 = GpuInfo(index=1, name="b", mem_total_mb=81920, mem_used_mb=80000, util_pct=95, processes=2)
-    monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0, g1])
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0, g1])
     assert pick_idle_gpu([0, 1]) == 0
     assert pick_idle_gpu([1]) is None
 
@@ -73,7 +73,7 @@ def test_exclude_other_user_from_allowlist_and_pick(monkeypatch):
     )
     g1 = GpuInfo(index=1, name="mine-idle", mem_total_mb=81920, mem_used_mb=200, util_pct=1, processes=0)
     g2 = GpuInfo(index=2, name="mine-busy", mem_total_mb=81920, mem_used_mb=70000, util_pct=90, processes=1)
-    monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0, g1, g2])
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0, g1, g2])
     monkeypatch.setenv("AEA_GPU_ALLOW_OTHER_USER", "0")
 
     assert resolve_gpu_allowlist([]) == [1, 2]
@@ -94,7 +94,7 @@ def test_allow_other_user_env(monkeypatch):
         other_user_procs=1,
         blocked_by_other_user=False,  # as query_gpus would set when allow=1
     )
-    monkeypatch.setattr("aea.gpu.query_gpus", lambda: [g0])
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0])
     assert pick_idle_gpu([]) == 0
 
 

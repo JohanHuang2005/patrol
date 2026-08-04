@@ -91,16 +91,22 @@ def _load_existing_paths(jsonl_path: Path) -> set[str]:
     return seen
 
 
+def _token_paths(store: SessionStore) -> tuple[Path, Path]:
+    base = store.ensure_subdir("debug") if store.is_debug else store.dir
+    return base / "token_usage.jsonl", base / "token_usage_summary.json"
+
+
 def record_patrol_usage(
     store: SessionStore,
     usage_rows: list[dict[str, Any]],
     *,
     patrol_ts: float | None = None,
 ) -> dict[str, Any]:
-    """Append new usage rows and refresh token_usage_summary.json."""
+    """Append new usage rows and refresh token_usage_summary.json (debug only)."""
+    if not store.is_debug:
+        return {"new_api_calls": 0, "patrol_total": 0, "campaign_total": 0, "skipped": "normal_mode"}
     patrol_ts = patrol_ts or time.time()
-    jsonl_path = store.dir / "token_usage.jsonl"
-    summary_path = store.dir / "token_usage_summary.json"
+    jsonl_path, summary_path = _token_paths(store)
     seen = _load_existing_paths(jsonl_path)
 
     patrol_totals = {"input": 0, "output": 0, "total": 0, "api_calls": 0}
@@ -211,10 +217,12 @@ def _rebuild_summary(jsonl_path: Path) -> dict[str, Any]:
 
 
 def ensure_token_usage_summary(store: SessionStore) -> Path:
-    """Write token_usage_summary.json even when no Pi patrol has run yet."""
-    summary_path = store.dir / "token_usage_summary.json"
-    jsonl_path = store.dir / "token_usage.jsonl"
+    """Write token_usage_summary.json in debug mode (no-op path in normal)."""
+    if not store.is_debug:
+        return store.dir / "journal.jsonl"
+    jsonl_path, summary_path = _token_paths(store)
     summary = _rebuild_summary(jsonl_path)
     summary["session_id"] = store.session_id
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     return summary_path

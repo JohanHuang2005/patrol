@@ -26,19 +26,12 @@ def _round_metric(val: float | None) -> float | None:
 
 
 def _load_hypotheses(store: SessionStore) -> dict[str, str]:
-    """Map child_run_id → hypothesis text from decisions.jsonl."""
-    path = store.dir / "decisions.jsonl"
-    if not path.exists():
-        return {}
+    """Map child_run_id → hypothesis text from journal trial events."""
+    from aea.events import iter_journal
+
     out: dict[str, str] = {}
     try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for row in iter_journal(store.dir, kinds={"trial"}):
             if row.get("action") != "enqueue":
                 continue
             child = row.get("child_run_id")
@@ -300,7 +293,7 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     """Structured run/GPU snapshot — replaces inline status.md in briefings."""
     cfg = ref.config or {}
     digest: dict[str, Any] = {
-        "status_path": str(store.dir / "status.md"),
+        "runtime_path": str(store.runtime_path),
         "state_path": str(store.state_path),
         "queue_len": 0,
         "queue_capacity": 0,
@@ -332,7 +325,7 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
         return digest
 
     digest["queue_len"] = pending_queue_count(state)
-    cap = max_queue_depth_for_gpus(cfg.get("gpus"))
+    cap = max_queue_depth_for_gpus(cfg.get("gpus"), hardware=cfg.get("hardware"))
     digest["queue_capacity"] = cap
     digest["enqueue_backpressure"] = digest["queue_len"] >= cap
     digest["launched_runs"] = state.launched_runs
@@ -380,9 +373,12 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
 
     digest["explore_history"] = build_explore_history(store, state, ref)
 
-    gpus = query_gpus()
-    digest["excluded_other_user"] = gpus_excluded_other_user(gpus)
-    allowlist = resolve_gpu_allowlist(cfg.get("gpus"))
+    from aea.campaign import HardwareConfig
+
+    hw = HardwareConfig.from_dict(cfg.get("hardware") if isinstance(cfg.get("hardware"), dict) else None)
+    gpus = query_gpus(hardware=hw)
+    digest["excluded_other_user"] = gpus_excluded_other_user(gpus, hardware=hw)
+    allowlist = resolve_gpu_allowlist(cfg.get("gpus"), hardware=hw)
     reserved = {
         r.gpu
         for r in state.runs.values()
@@ -391,7 +387,7 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     digest["idle_gpus"] = [
         g.index
         for g in gpus
-        if g.is_idle and g.index in allowlist and g.index not in reserved
+        if g.check_idle(hw) and g.index in allowlist and g.index not in reserved
     ]
     return digest
 
@@ -417,6 +413,10 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
     ]
     if not approved:
         notes = cfg.get("proposal_notes") or {}
+        if not notes:
+            plan = store.load_plan()
+            if plan is not None:
+                notes = plan.resolved_intent().proposal_notes or {}
         if notes:
             lines.append(f"- proposal_notes: `{json.dumps(notes, ensure_ascii=False)}`")
 
@@ -430,7 +430,7 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
 
     lines += [
         "",
-        "#### Ops digest (read paths above instead of re-reading status.md)",
+        "#### Ops digest (read paths above; progress/results via aea report)",
         "```json",
         json.dumps(digest_for_json, ensure_ascii=False, indent=2),
         "```",

@@ -45,6 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--skill", action="append", dest="skills", default=None)
     ps.add_argument("--project-root", default=None)
     ps.add_argument("--workdir", default=None)
+    ps.add_argument(
+        "--records-mode",
+        choices=["normal", "debug"],
+        default=None,
+        help="Pin session records layout (default: AEA_RECORDS_MODE or normal)",
+    )
 
     pr = plan_sub.add_parser("revise", help="Revise an existing draft plan")
     pr.add_argument("--session", required=True)
@@ -127,7 +133,39 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--patrol-log-max-mb", type=float, default=20.0)
     rc.add_argument("--keep-think", type=int, default=5)
 
+    # Thin outer intents for Cursor/Codex caller skill (start / report / stop)
+    sup = sub.add_parser("supervise", help="Outer intents: start | report | stop")
+    sup_sub = sup.add_subparsers(dest="supervise_cmd", required=True)
+    ss = sup_sub.add_parser("start", help="Draft plan, print review fields, optionally approve+daemon")
+    ss.add_argument("--text", required=True)
+    ss.add_argument("--skill", action="append", dest="skills", default=None)
+    ss.add_argument("--project-root", default=None)
+    ss.add_argument("--workdir", default=None)
+    ss.add_argument("--records-mode", choices=["normal", "debug"], default=None)
+    ss.add_argument(
+        "--approve",
+        action="store_true",
+        help="Approve after draft (ONLY after human confirmed review fields)",
+    )
+    ss.add_argument(
+        "--daemon",
+        action="store_true",
+        help="With --approve, start background daemon",
+    )
+    ss.add_argument("--no-pi", action="store_true")
+    sr = sup_sub.add_parser("report", help="Generate progress/results report.md")
+    sr.add_argument("--session", required=False, default=None)
+    sst = sup_sub.add_parser("stop", help="Stop session daemon")
+    sst.add_argument("--session", required=False, default=None)
+
     return p
+
+
+def _resolve_session_id(explicit: str | None) -> str:
+    sid = (explicit or os.environ.get("AEA_ACTIVE_SESSION") or "").strip()
+    if not sid:
+        raise SystemExit("error: --session required (or set AEA_ACTIVE_SESSION)")
+    return sid
 
 
 def _open_session(root: Path, session_id: str) -> SessionStore:
@@ -151,17 +189,18 @@ def main(argv: list[str] | None = None) -> int:
                 skills=args.skills,
                 workdir=args.workdir,
                 project_root=args.project_root,
+                records_mode=args.records_mode,
             )
-            print(store.plan_md_path.read_text(encoding="utf-8"))
+            print(store.render_plan_md())
             print(f"\n---\nsession={store.session_id}")
             print(f"dir={store.dir}")
-            print(f"plan_md={store.plan_md_path}")
+            print(f"records_mode={store.records_mode}")
             print("Next: review plan → `aea plan revise --session ...` or `aea plan approve --session ...`")
             return 0
         store = _open_session(root, args.session)
         if args.plan_cmd == "revise":
             plan_revise(store, args.text, skills=args.skills)
-            print(store.plan_md_path.read_text(encoding="utf-8"))
+            print(store.render_plan_md())
             print(f"\n---\nsession={store.session_id} version={store.load_plan().version if store.load_plan() else '?'}")
             return 0
         if args.plan_cmd == "approve":
@@ -197,7 +236,12 @@ def main(argv: list[str] | None = None) -> int:
                 run_session_daemon(store, invoke_pi=invoke_pi)
                 return 0
             py = sys.executable
-            log = store.dir / "patrol.log"
+            log = (
+                store.ensure_subdir("debug") / "patrol.log"
+                if store.is_debug
+                else store.dir / "patrol.log"
+            )
+            log.parent.mkdir(parents=True, exist_ok=True)
             cmd = [
                 py,
                 "-m",
@@ -243,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
                         "session": store.session_id,
                         "from_run": args.from_run,
                         "overrides": overrides,
-                        "hint": "check decisions.jsonl / events.jsonl for skip/reject reason "
+                        "hint": "check journal.jsonl trial events for skip/reject reason "
                         "(direction_exhausted, sanity_bounds, queue_backpressure, …)",
                     },
                     ensure_ascii=False,
@@ -348,6 +392,89 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0
         return 1
+
+    if args.cmd == "supervise":
+        return _cmd_supervise(root, args)
+
+    return 1
+
+
+def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
+    """Outer caller intents: start / report / stop."""
+    if args.supervise_cmd == "start":
+        store = plan_start(
+            root,
+            args.text,
+            skills=args.skills,
+            workdir=args.workdir,
+            project_root=args.project_root,
+            records_mode=args.records_mode,
+        )
+        plan = store.load_plan()
+        review = {}
+        if plan:
+            for ref in plan.skills:
+                if ref.config.get("project_root") is not None or ref.config.get("whitelist") is not None:
+                    review = {
+                        "project_root": ref.config.get("project_root"),
+                        "objective": ref.config.get("objective"),
+                        "whitelist": ref.config.get("whitelist"),
+                        "seed": ref.config.get("seed"),
+                        "gpus": ref.config.get("gpus"),
+                    }
+                    break
+        out: dict = {
+            "ok": True,
+            "intent": "start",
+            "session_id": store.session_id,
+            "dir": str(store.dir),
+            "records_mode": store.records_mode,
+            "status": "drafting",
+            "plan_md": store.render_plan_md(),
+            "review_required": review,
+            "hint": (
+                "STOP for human review of objective/whitelist/seed/gpus/project_root. "
+                "After confirmation, re-run with --approve --daemon "
+                "(or: aea plan approve && aea run start)."
+            ),
+        }
+        if args.approve:
+            plan_approve(store)
+            out["status"] = "approved"
+            if args.daemon:
+                # Re-enter run start background path
+                rc = main(
+                    [
+                        "run",
+                        "start",
+                        "--session",
+                        store.session_id,
+                        *(["--no-pi"] if args.no_pi else []),
+                    ]
+                )
+                out["status"] = "running" if rc == 0 else "approve_ok_daemon_failed"
+                out["daemon_rc"] = rc
+            out["hint"] = "Approved." + (" Daemon start requested." if args.daemon else " Start daemon with aea run start.")
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        os.environ["AEA_ACTIVE_SESSION"] = store.session_id
+        return 0
+
+    if args.supervise_cmd == "report":
+        store = _open_session(root, _resolve_session_id(args.session))
+        out = generate_report(store)
+        # Also print report body for the outer agent to show the human
+        try:
+            body = Path(out["report_md"]).read_text(encoding="utf-8")
+        except OSError:
+            body = ""
+        print(json.dumps({**out, "report_preview": body[:8000]}, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.supervise_cmd == "stop":
+        store = _open_session(root, _resolve_session_id(args.session))
+        msg = stop_session_daemon(store)
+        print(json.dumps({"ok": True, "session_id": store.session_id, "result": msg}, ensure_ascii=False, indent=2))
+        return 0
 
     return 1
 

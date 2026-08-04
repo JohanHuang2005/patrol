@@ -7,7 +7,7 @@ from typing import Any
 
 from aea.budgets import effective_budgets
 from aea.campaign import CampaignSpec, LaunchBlock
-from aea.events import append_event
+from aea.events import append_journal
 from aea.explore import (
     DIRECTION_FAIL_LIMIT,
     check_sanity,
@@ -18,24 +18,49 @@ from aea.explore import (
 from aea.gpu import resolve_gpu_allowlist
 from aea.guardrails import filter_whitelist_overrides
 from aea.naming import explore_variant
-from aea.queue import append_jsonl, enqueue_launch, pending_queue_count, supersede_queued_from_parent
+from aea.queue import enqueue_launch, pending_queue_count, supersede_queued_from_parent
 from aea.state import CampaignState, RunRecord
 from aea.timefmt import format_cst
 
 
 def max_queue_depth(spec: CampaignSpec) -> int:
     """Max pending queued launches before enqueue backpressure."""
-    return max_queue_depth_for_gpus(spec.gpus)
+    return max_queue_depth_for_gpus(spec.gpus, hardware=spec.hardware)
 
 
-def max_queue_depth_for_gpus(gpus: list[int] | None = None) -> int:
+def _as_hardware(hardware: Any) -> Any:
+    if hardware is None:
+        return None
+    if isinstance(hardware, dict):
+        from aea.campaign import HardwareConfig
+
+        return HardwareConfig.from_dict(hardware)
+    return hardware
+
+
+def max_queue_depth_for_gpus(
+    gpus: list[int] | None = None,
+    *,
+    hardware: Any = None,
+    max_queue_depth: int | None = None,
+) -> int:
     raw = os.environ.get("AEA_MAX_QUEUE_DEPTH")
     if raw is not None and str(raw).strip():
         try:
             return max(1, int(str(raw).strip()))
         except ValueError:
             pass
-    slots = len(resolve_gpu_allowlist(gpus)) or 1
+    hw = _as_hardware(hardware)
+    # Prefer explicit skill/campaign hardware.max_queue_depth
+    cap = max_queue_depth
+    if cap is None and hw is not None:
+        cap = getattr(hw, "max_queue_depth", None)
+    if cap is not None:
+        try:
+            return max(1, int(cap))
+        except (TypeError, ValueError):
+            pass
+    slots = len(resolve_gpu_allowlist(gpus, hardware=hw)) or 1
     return max(2, slots * 2)
 
 
@@ -77,14 +102,14 @@ def maybe_stop(state: CampaignState, spec: CampaignSpec) -> None:
 
 
 def _log_decision(decisions_path: Path, row: dict[str, Any]) -> None:
+    """Append a trial event to journal.jsonl (decisions_path kept for call-site compat)."""
     row = {**row, "ts": row.get("ts") or time.time()}
     row.setdefault("ts_cst", format_cst(float(row["ts"])))
-    append_jsonl(decisions_path, row)
-    # Unified events log (new sessions); ignore if parent missing
+    session_dir = decisions_path.parent
     try:
-        append_event(
-            decisions_path.parent,
-            kind="decision",
+        append_journal(
+            session_dir,
+            kind="trial",
             payload={k: v for k, v in row.items() if k not in ("ts", "ts_cst", "ts_iso")},
             ts=float(row["ts"]),
         )
@@ -148,7 +173,7 @@ def enqueue_from_pi(
         )
         return None
 
-    sanity = check_sanity(allowed)
+    sanity = check_sanity(allowed, bounds=spec.sanity_bounds or None)
     if sanity:
         _log_decision(
             decisions_path,

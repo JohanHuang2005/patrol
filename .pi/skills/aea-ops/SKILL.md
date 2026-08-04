@@ -5,6 +5,8 @@ description: AEA NL session tools for Pi — plan, approve, run, enqueue, report
 
 # AEA ops (Pi)
 
+**Outer agents (Cursor/Codex/Claude):** use project skill `.cursor/skills/aea-caller` with intents `start` / `report` / `stop` only. This `aea-ops` skill is the **inner** Pi patrol/ops surface.
+
 Supported tools:
 
 - `aea_plan_start` / `aea_plan_revise` / `aea_plan_approve` / `aea_plan_get`
