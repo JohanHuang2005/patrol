@@ -23,7 +23,18 @@ Skills are **Python plugins**. `SKILL.md` is documentation only.
 | Task-specific keywords / project discovery | Capability lookup, plan lifecycle |
 
 `aea.project.yaml` remains the **experiment project contract** (launch command, metric,
-whitelist). Skills draft plans from that contract + their own policy defaults.
+whitelist). Skills draft **executable** fields into `session.json` `draft_spec`/`spec`;
+semantic notes go to `intent`（勿把 `proposal_notes` 留给 runner）。
+
+### Docs to keep in sync
+
+Changing records layout or outer CLI surface? Update at least:
+
+- `docs/ARCHITECTURE.md`, `docs/DEPLOY.md`, `docs/TROUBLESHOOTING.md`, `docs/CONTRACT.md`
+- `.cursor/skills/aea-caller/SKILL.md`（外层）
+- `.pi/skills/aea-ops/SKILL.md` / `aea-contract/SKILL.md`（内层）
+- `src/aea/skills/*/SKILL.md` when skill config shape changes
+- `README.md` if the user-facing flow changes
 
 ## Dev
 

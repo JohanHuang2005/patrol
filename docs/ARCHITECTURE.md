@@ -2,7 +2,9 @@
 
 ## Overview
 
-AEA（auto-experiment-agentic）将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录；内部运行规格由 `campaign.from_plan.yaml` 物化（用户无需直接编辑）。
+AEA（auto-experiment-agentic）将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录。
+
+外层（Cursor / Codex / Claude）经 `.cursor/skills/aea-caller` 使用三意图 **start / report / stop**；可执行契约冻结在 `session.json` 的 `spec`，Engine 内存构造 `CampaignSpec`（普通模式不写 campaign yaml）。
 
 ## Layer diagram
 
@@ -50,14 +52,15 @@ flowchart TB
 
 | Layer | Module | Responsibility |
 |-------|--------|----------------|
-| Plan | `plan.py` | NL → draft plan; approve freezes config |
-| Session | `session.py` | `records/<session_id>/` layout, meta, schedule |
-| Skill | `skills/experiment/` | **Owns** hardware/sanity/explore/budget defaults; materialize campaign; `on_tick` → Engine |
-| Engine | `engine.py` | Monitor runs, launch queue; reads skill policy from campaign yaml |
+| Caller | `.cursor/skills/aea-caller` | Outer start / report / stop for Cursor/Codex/Claude |
+| Plan | `plan.py` | NL → draft; approve freezes `session.json` `spec` |
+| Session | `session.py` | `session.json` / `runtime.json` / `journal.jsonl` SSOT |
+| Skill | `skills/experiment/` | **Owns** hardware/sanity/explore/budget defaults; `build_campaign_spec`; `on_tick` → Engine |
+| Engine | `engine.py` | Monitor runs, launch queue; policy from in-memory CampaignSpec |
 | Adapter | `adapters/generic.py` | Launch via contract; write `run_manifest.json` |
 | Monitor | `monitor.py` | Read `metrics.jsonl`, infer done/failed/stalled |
 | Guardrails | `guardrails.py` | Whitelist-only overrides; project boundary via skill capability |
-| Pi | `.pi/extensions/aea/` | Patrol decisions via `aea_enqueue` / `aea_plan_revise` |
+| Pi | `.pi/extensions/aea/` + `aea-ops` | Inner patrol via `aea_enqueue` / `aea_plan_revise` |
 
 ### Skill vs agent vs project
 
@@ -107,11 +110,11 @@ Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sess
 ## Config change channels (guardrails)
 
 1. **Running explore**: `aea enqueue --override key=value` — keys must be in explore whitelist; subject to direction/sanity checks.
-2. **Whitelist expansion**: `aea plan revise` while `status=running` — new keys auto-applied if ⊆ `project_whitelist_full`; logged to events (or `changes/` if verbose).
+2. **Whitelist expansion**: `aea plan revise` while `status=running` — new keys auto-applied if ⊆ project `aea.project.yaml` whitelist; logged as journal `spec_revise` (debug may also write under `debug/changes/`).
 3. **Patrol mode**: Pi sets `AEA_PATROL=1` + `AEA_PROJECT_ROOT`; file read sandboxed to project root.
 
 No other path should mutate training hyperparameters.
 
 ## Timezone
 
-User-visible times (`status.md`, `report.md`, events, meta CST fields) use **Asia/Shanghai** (`YYYY-MM-DD HH:mm:ss CST`). Internal fields may keep unix epoch.
+User-visible times (`report.md`, `journal.jsonl` `ts_cst`, `session.json` CST fields) use **Asia/Shanghai** (`YYYY-MM-DD HH:mm:ss CST`). Internal fields may keep unix epoch.

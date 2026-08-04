@@ -61,7 +61,7 @@ def collect_new_session_usage(
     *,
     store: SessionStore | None = None,
 ) -> list[dict[str, Any]]:
-    sessions_dir = aea_root / "sessions"
+    sessions_dir = aea_root / "records" / "sessions"
     after = snapshot_session_files(sessions_dir)
     out: list[dict[str, Any]] = []
     for path_str, mtime in after.items():
@@ -166,7 +166,7 @@ def _session_jsonl_matches_store(path: Path, store: SessionStore) -> bool:
 
 def sync_session_token_usage(store: SessionStore) -> dict[str, Any]:
     """Backfill token usage from Pi session jsonl files tied to this AEA session."""
-    sessions_dir = store.root / "sessions"
+    sessions_dir = store.root / "records" / "sessions"
     rows: list[dict[str, Any]] = []
     matched_files = 0
     for path in sorted(sessions_dir.glob("*.jsonl")):

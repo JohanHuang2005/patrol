@@ -331,7 +331,7 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         + briefing
     )
     patrol_ts = time.time()
-    sessions_before = snapshot_session_files(store.root / "sessions")
+    sessions_before = snapshot_session_files(store.root / "records" / "sessions")
     try:
         proc = subprocess.run(
             cmd,

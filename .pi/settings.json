@@ -1,7 +1,7 @@
 {
   "defaultProvider": "local-llm",
   "defaultModel": "gpt-5.4-mini",
-  "sessionDir": "sessions",
+  "sessionDir": "records/sessions",
   "extensions": [
     "./extensions/aea"
   ],

@@ -11,31 +11,42 @@ pytest -q
 ## 术语
 
 - **监督任务** = 一个 session（`records/<session_id>/`）
-- **campaign.from_plan.yaml** = 内部运行规格（自动生成）
+- **session.json `spec`** = 批准后冻结的可执行契约（Engine 内存消费；普通模式不落盘 campaign yaml）
+- **外层三意图** = `start` / `report` / `stop`（见 `.cursor/skills/aea-caller`）
 
-## Flow（统一用 Pi）
+## Flow（推荐：外层 Caller）
 
-推荐用 Pi 交互完成计划 → 批准 → 值班：
+人 → Cursor/Codex/Claude（加载 `aea-caller`）→ AEA：
+
+```bash
+./scripts/aea.sh supervise start --text "监督 examples/toy_project，干跑，提高 score"
+# 展示 review_required 后人确认，再：
+./scripts/aea.sh supervise start --text "…" --approve --daemon
+./scripts/aea.sh supervise report --session <id>   # 或设 AEA_ACTIVE_SESSION
+./scripts/aea.sh supervise stop --session <id>
+```
+
+### 内层 Pi（patrol / 值班）
 
 ```bash
 ./scripts/pi.sh
-# NL 示例见 docs/templates/
-# Pi 工具：aea_plan_start / revise / approve / get · aea_run_tick · aea_enqueue · aea_report
+# Pi 工具：aea_plan_* · aea_run_tick · aea_enqueue · aea_report
+# 文档：.pi/skills/aea-ops/SKILL.md
 ```
 
-CLI（调试 / 自动化）：
+### CLI（调试 / 自动化）
 
 ```bash
 ./scripts/aea.sh plan start --text "监督 examples/toy_project，干跑，提高 score"
 ./scripts/aea.sh plan approve --session <id>
 ./scripts/aea.sh run start --session <id>              # 后台 daemon，默认带 Pi patrol
 ./scripts/aea.sh run start --session <id> --foreground --no-pi
-./scripts/aea.sh run tick --session <id>                 # 单次 tick
+./scripts/aea.sh run tick --session <id>                 # 单次 tick（外层勿轮询 --pi）
 ./scripts/aea.sh run stop --session <id>
 ./scripts/aea.sh run resume --session <id>             # 恢复中断的 daemon
 ./scripts/aea.sh report --session <id>
 ./scripts/aea.sh attach --session <id> --run-dir <path>
-./scripts/aea.sh token sync --session <id>
+./scripts/aea.sh token sync --session <id>             # 仅 debug session 有意义
 ```
 
 ## GPU 策略
@@ -56,12 +67,12 @@ CLI（调试 / 自动化）：
 
 NL 可覆盖：`4天`、`72小时`、`长跑`；也可写 `max_runs=128` / `max_llm_calls=800`。
 
-approve 后预算冻结在 `state.json` 的 `frozen_budgets`；**已 approve 的旧 session 不会自动变**，需新建 plan。
+approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve 的 session 不会因改 defaults 自动变**，需新建 session。
 
 ### GPU / 空闲判定（优先改 skill）
 
 **默认策略在 experiment skill**（`src/aea/skills/experiment/defaults.py` 的 `DEFAULT_HARDWARE`），
-会写入 plan / `campaign.from_plan.yaml` 的 `hardware` 字段。换机器请 fork/改 skill，不要改 agent 源码。
+会写入 `session.json` 的 `draft_spec` / 批准后 `spec` 的 `hardware` 字段。换机器请 fork/改 skill，不要改 agent 源码。
 
 下列环境变量为**可选运维覆盖**（设置后优先于 skill 值）：
 
@@ -87,7 +98,10 @@ approve 后预算冻结在 `state.json` 的 `frozen_budgets`；**已 approve 的
 ./scripts/aea.sh records cleanup --max-age-days 14 --apply
 ```
 
-默认不删除 `status=running` 的 session；可裁剪过大的 `patrol.log` 与旧 `think/` briefing。
+默认不删除 `status=running` 的 session；可裁剪过大的 `patrol.log` / `debug/patrol.log` 与旧 briefing。
+
+普通模式主文件：`session.json`、`runtime.json`、`journal.jsonl`、按需 `report.md`。  
+**不兼容**旧布局（`plan.json` / `meta.json` / `state.json` / `events.jsonl` 等）；历史 `records/` 可整删。
 
 ## Patrol 边界
 
@@ -101,17 +115,19 @@ src/aea/          package (CLI, runtime, skills, guardrails)
 tests/
 docs/             ARCHITECTURE, DEPLOY, CONTRACT, TROUBLESHOOTING, templates/
 examples/         sample projects with aea.project.yaml
-scripts/aea.sh    CLI
-scripts/pi.sh     Pi chat（主交互）
-.pi/ + pi/        Pi agent install
-records/          监督任务运行时目录 (gitignored)
+scripts/aea.sh    CLI（含 supervise start|report|stop）
+scripts/pi.sh     Pi chat（内层值班）
+.cursor/skills/   aea-caller（外层三意图）
+.pi/ + pi/        Pi agent + aea-ops
+records/          监督任务运行时目录 (gitignored)；Pi 对话日志在 records/sessions/
 LICENSE           MIT
 ```
 
 ## Skills
 
-- Code: `src/aea/skills/<name>/skill.py`
-- Doc: `src/aea/skills/<name>/SKILL.md`
+- Outer caller doc: `.cursor/skills/aea-caller/SKILL.md`
+- Inner Pi ops: `.pi/skills/aea-ops/SKILL.md`
+- Code plugins: `src/aea/skills/<name>/skill.py` + `SKILL.md`
 
 ## 文档索引
 
@@ -121,3 +137,4 @@ LICENSE           MIT
 | [CONTRACT.md](CONTRACT.md) | 项目契约 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见问题 |
 | [templates/](templates/) | cifar / etth1 / pendulum NL 模板 |
+| [../.cursor/skills/aea-caller/SKILL.md](../.cursor/skills/aea-caller/SKILL.md) | 外层三意图 |

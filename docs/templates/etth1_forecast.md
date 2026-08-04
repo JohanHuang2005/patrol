@@ -25,7 +25,16 @@ cd examples/etth1_forecast
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # 若项目提供
 ```
 
-## CLI 示例
+## 推荐路径（外层三意图）
+
+```bash
+./scripts/aea.sh supervise start --text "监督 examples/etth1_forecast，降低 val_mse，只调 lr batch_size d_model，每 15 分钟"
+# 人审后：
+./scripts/aea.sh supervise start --text "…" --approve --daemon
+./scripts/aea.sh supervise report --session <id>
+```
+
+## CLI 底层示例
 
 ```bash
 ./scripts/aea.sh plan start --text "监督 examples/etth1_forecast，降低 val_mse，只调 lr batch_size d_model，每 15 分钟"

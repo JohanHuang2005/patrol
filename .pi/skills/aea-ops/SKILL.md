@@ -14,7 +14,8 @@ Supported tools:
 
 Flow: draft plan → **show human the whitelist/objective/seed** → approve → tick/daemon.
 
-One **supervision task** = one session under `records/<session_id>/`.
+One **supervision task** = one session under `records/<session_id>/`
+(`session.json` + `runtime.json` + `journal.jsonl`; progress via `aea_report` / `report.md`).
 
 ## Explore / patrol
 
@@ -33,7 +34,7 @@ One **supervision task** = one session under `records/<session_id>/`.
 ## GPU
 
 - Empty `gpus` means any **idle card available to this Linux user** (not pinned). Multiple sessions may share the pool.
-- Cards with **other users'** compute apps are auto-excluded (`excluded_other_user` in digest/status).
+- Cards with **other users'** compute apps are auto-excluded (`excluded_other_user` in ops digest / report).
 - `gpu N` in NL is a preferred/restricted subset — still excluded if another user occupies that card.
 
 Do **not** use removed paths (`aea tick --campaign`, `run.sh campaigns/…`, MCP server, `start_long_campaigns.sh`).

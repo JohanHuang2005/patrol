@@ -1,6 +1,6 @@
 node_modules/
 pi/node_modules/
-sessions/
+# Pi chat transcripts live under records/sessions/ (records/ is gitignored)
 .pi/agent/sessions/
 .pi/agent/npm/
 .pi/agent/git/

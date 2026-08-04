@@ -11,6 +11,8 @@ description: >
 Executable plugin: `src/aea/skills/experiment/skill.py`  
 Policy defaults: `src/aea/skills/experiment/defaults.py`
 
+外层入口见仓库 `.cursor/skills/aea-caller`（start / report / stop）。本文件描述 **内层** experiment 插件行为。
+
 ## When to use
 
 User wants periodic experiment monitoring / hyperparameter exploration on a project
@@ -23,7 +25,7 @@ that provides `aea.project.yaml`.
 | `hardware` | GPU idle thresholds, queue depth, other-user policy |
 | `sanity_bounds` | Numeric override guardrails |
 | `explore` | `quiet_sec` / `stall_sec` / `max_new_variants_per_tick` |
-| `patrol` | Patrol interval / timeout |
+| `patrol` | Patrol timeout 等（会话唤醒间隔以 `session.schedule` 为准） |
 | `budgets` | max_runs / max_llm_calls / max_wall_hours |
 
 Edit `defaults.py` (or override fields in the drafted plan) — do **not** hardcode
@@ -31,17 +33,23 @@ device policy in the agent runtime.
 
 ## Plan fields the human must review
 
+Stored under `session.json` → `draft_spec` / frozen `spec`（可执行）与 `intent`（语义说明）：
+
 - `objective.primary_metric` / `higher_is_better`
-- `whitelist` (subset of project whitelist)
+- `whitelist` (subset of project whitelist from `aea.project.yaml`)
 - `seed` (initial overrides)
 - `gpus`
 - `project_root` (directory with `aea.project.yaml`)
 - `hardware` / `explore` / `budgets` (if non-default)
 
+`proposal_notes` 在 `intent` 中，不进入 runner。
+
 ## Runtime
 
-After `aea plan approve`, each wake calls Engine tick from a **session-generated**
-`campaign.from_plan.yaml` (includes hardware + sanity_bounds from this skill).
+After `aea plan approve`（或 `supervise start --approve`），可执行契约冻结到 `session.json` 的 `spec.experiment`。  
+每个 wake：`build_campaign_spec` → Engine tick（普通模式**不**重写 campaign yaml；debug 可导出 `debug/campaign.from_plan.yaml`）。
+
+热状态：`runtime.json`。决策与进度：`journal.jsonl`（`trial` / `run_progress` / `think`）。
 
 - Empty `gpus` = share idle pool for this Linux user; other users' cards are excluded.
 - Explore via `aea_enqueue` must aim to beat baseline/global best; same-direction

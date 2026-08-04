@@ -7,7 +7,8 @@
 | 用户概念 | AEA 实现 |
 |----------|----------|
 | 监督任务 | 一个 `session` → `records/<session_id>/` |
-| 内部运行规格 | `campaign.from_plan.yaml`（approve 后自动生成，勿手改） |
+| 可执行契约 | `session.json` 的 `spec`（approve 时冻结；Engine 内存构造 CampaignSpec） |
+| 语义意图 | `session.json` 的 `intent`（goal / proposal_notes 等；runner 不读） |
 
 ## 最小目录
 
@@ -92,7 +93,9 @@ fail_markers:
 
 ## 内部 spec 如何指向项目
 
-监督任务 approve 后，AEA 在 `records/<session_id>/campaign.from_plan.yaml` 写入：
+监督任务 approve 后，AEA 将可执行配置冻结到 `session.json` 的 `spec.<skill>`（例如 `spec.experiment`）。Engine 由此**内存构造** `CampaignSpec`；普通模式不写 `campaign.from_plan.yaml`（仅 `records_mode=debug` 时可能导出到 `debug/`）。
+
+逻辑等价于：
 
 ```yaml
 name: session_<session_id>
@@ -104,7 +107,7 @@ objective:
   primary_metric: score
   higher_is_better: true
 explore:
-  whitelist: [lr, width]     # 必须 ⊆ 项目 whitelist
+  whitelist: [lr, width]     # 必须 ⊆ 项目 aea.project.yaml whitelist
 seed_queue:
   - slug: baseline
     variant: default
@@ -114,7 +117,7 @@ seed_queue:
 
 ## 动作边界与 guardrails
 
-- **唯一配置通道**：`aea enqueue --override key=value`（运行期）或 `aea plan revise`（扩展 whitelist，仅限 `project_whitelist_full` 子集，自动生效并审计）。
+- **唯一配置通道**：`aea enqueue --override key=value`（运行期）或 `aea plan revise`（扩展 whitelist，仅限项目 `aea.project.yaml` whitelist 子集，自动生效并写入 journal `spec_revise`）。
 - 不允许通过 shell/改代码绕过 whitelist 改超参。
 - Explore：enqueue 的 override **key 集合**记为 direction；子 run 相对 enqueue 时的 reference（baseline / global best）连续变差 ≥3 次 → 拒绝同方向（`direction_exhausted`），须换 knob 组合。荒谬数值（如过大 `batch_size`）可由 sanity bounds 拒绝。
 - GPU：有**非当前 Linux 用户** compute 进程的卡对 AEA 不可用；`gpus: []` 表示在本用户可用池中交叉选卡。
@@ -135,7 +138,7 @@ aea attach --session <id> --run-dir /path/to/runs/<run_id>
 
 ## 附录：GTT 适配器（已移除）
 
-历史版本支持 `adapter: gtt`（GTTWorkspace managed registry）。当前版本 **仅支持 `generic`**；若 campaign yaml 指定 `adapter: gtt` 将报错。迁移：为项目添加 `aea.project.yaml` + `metrics.jsonl` 契约，使用 NL session 路径。
+历史版本支持 `adapter: gtt`（GTTWorkspace managed registry）。当前版本 **仅支持 `generic`**；若内部 CampaignSpec 指定 `adapter: gtt` 将报错。迁移：为项目添加 `aea.project.yaml` + `metrics.jsonl` 契约，使用 NL session / `aea supervise` 路径。
 
 GTT `run_state.json` 与 `status.json` 语义对照（只读兼容 monitor）：
 

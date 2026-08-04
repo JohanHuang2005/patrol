@@ -2,7 +2,7 @@
 
 ## Run stuck at `await_gpu`
 
-**Symptom**: `status.md` shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU in allowlist`.
+**Symptom**: `aea supervise report` / ops digest shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU in allowlist`.
 
 **Causes**:
 - All GPUs busy or fail idle heuristic (util/mem/procs).
@@ -10,9 +10,9 @@
 - Empty `gpus` allowlist scans usable cards for **this user**; none pass `gpu.is_idle`.
 
 **Actions**:
-1. Check GPU table + `excluded_other_user` in `status.md`.
+1. Check GPU table + `excluded_other_user` in report / briefing ops digest（`runtime.json` 为热状态 SSOT；`status.md` 不再落盘）。
 2. Prefer editing skill defaults (`src/aea/skills/experiment/defaults.py` → `DEFAULT_HARDWARE`)
-   or the session plan `hardware` block; optional env overrides (see [DEPLOY.md](DEPLOY.md)):
+   or the session `draft_spec`/`spec` `hardware` block; optional env overrides (see [DEPLOY.md](DEPLOY.md)):
    - `AEA_GPU_IDLE_MEM_MB` / `AEA_GPU_IDLE_UTIL` / `AEA_GPU_IDLE_MIN_FREE_MB`
    - `AEA_GPU_OWNER_USER` if login detection is wrong
 3. Prefer subset: NL `gpu 0` before approve (still excluded if other user occupies it).
@@ -33,7 +33,7 @@
 
 ## File name too long (run_dir / variant chain)
 
-**Symptom**: `patrol.log` shows `tick_error` / `[Errno 36] File name too long` when creating `examples/*/runs/...`.
+**Symptom**: `patrol.log` / `debug/patrol.log` shows `tick_error` / `[Errno 36] File name too long` when creating `examples/*/runs/...`.
 
 **Cause**: Old explore logic appended `_e{timestamp}` to the parent `variant` each enqueue, so `run_dir` grew without bound.
 
@@ -53,23 +53,23 @@
 - If activity resumes after a false stall, status recovers to `running`.
 
 **Actions**:
-1. Tune `explore.quiet_sec` / `explore.stall_sec` in campaign / plan if epochs are naturally long.
+1. Tune `explore.quiet_sec` / `explore.stall_sec` in session `spec` if epochs are naturally long.
 2. Ensure the training script keeps appending to `train.log` or `metrics.jsonl` during long steps.
 
 ## Pi patrol timeout
 
-**Symptom**: `transcript.jsonl` event `pi_timeout`; `patrol.log` incomplete.
+**Symptom**: `journal.jsonl` 中 `lifecycle`/`think` 含 `pi_timeout`；`patrol.log`（normal 根目录或 `debug/patrol.log`）不完整。
 
 **Actions**:
 1. Increase `AEA_PI_TIMEOUT_SEC` (default 600).
-2. Run tick without Pi: `aea run tick --session <id>` (no `--pi`).
+2. Run tick without Pi: `aea run tick --session <id>` (no `--pi`). 外层日常请用 `supervise report`，勿轮询 `tick --pi`。
 3. Check `scripts/pi.sh` and local LLM reachability.
 
 ## `aea enqueue` rejected
 
-**Symptom**: CLI returns `ok: false`, hint `check decisions.jsonl` / `events.jsonl`.
+**Symptom**: CLI returns `ok: false`, hint `check journal.jsonl trial events`.
 
-**Common reasons** (`decisions.jsonl`):
+**Common reasons** (`journal.jsonl` kind=`trial`):
 - `no_whitelist_overrides` — key not in explore whitelist.
 - `already_explored` — duplicate override set from same parent.
 - `direction_exhausted` — same override-key direction worsened primary metric ≥3 times; **change knobs/logic**.
@@ -78,7 +78,7 @@
 - `queue_backpressure:…` — too many pending queued launches.
 
 **Actions**:
-1. Read `decisions.jsonl` or `events.jsonl` for exact reason.
+1. Read `journal.jsonl` for exact `trial` reason（或 `aea supervise report` 的 Trials 段）。
 2. If `direction_exhausted`, enqueue a **different key set** (see ops digest `direction_exhausted` / briefing 换方向).
 3. Check briefing `explore_history`: avoid repeating overrides that already `failed` / `worse`; fork from `global_best`.
 4. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
@@ -93,20 +93,19 @@
 aea records cleanup                 # dry-run
 aea records cleanup --apply         # 删除过期/失败/dry session；裁剪日志
 ```
-默认不碰 `running` session。新 session 默认写精简布局（`events.jsonl` + `status.md` 等）；旧 session 仍可 `report` / `status`。
+默认不碰 `running` session。新 session 普通模式只写 `session.json` / `runtime.json` / `journal.jsonl`（+ 按需 `report.md`）；创建时设 `AEA_RECORDS_MODE=debug` 或 `--records-mode debug` 才写 `debug/`。  
+**无旧布局读兼容**；历史 `plan.json`/`events.jsonl` session 可整删。
 
-## `token_usage_summary.json` missing or empty
+## Token usage summary missing
 
-**Expected**: File exists after any `run tick` or `report`; zeros if no Pi patrol yet.
+**Expected**: 仅 **debug** session 在 `debug/token_usage_summary.json` 落盘；normal 模式不写 token 明细。
 
-**If missing**: upgrade to current AEA; run `aea report --session <id>`.
-
-**Backfill**: `aea token sync --session <id>`.
+**Backfill (debug)**: `aea token sync --session <id>`.
 
 ## Resume after stop
 
 ```bash
-aea run stop --session <id>
+aea run stop --session <id>          # 或 aea supervise stop
 aea run resume --session <id>          # background daemon
 aea run resume --session <id> --foreground --no-pi
 ```
@@ -131,5 +130,7 @@ Then enqueue explore from attach run (requires `seed_queue` or prior launch bloc
 ```bash
 python3 -m pip install -e ".[dev]"
 pytest -q
+./scripts/aea.sh supervise start --text "监督 examples/toy_project，干跑，提高 score" --skill experiment
+# 或底层：
 ./scripts/aea.sh plan start --text "监督 examples/toy_project，干跑，提高 score" --skill experiment
 ```

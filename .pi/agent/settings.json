@@ -5,7 +5,7 @@
   "enableInstallTelemetry": false,
   "quietStartup": false,
   "defaultProjectTrust": "always",
-  "sessionDir": "sessions",
+  "sessionDir": "records/sessions",
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,

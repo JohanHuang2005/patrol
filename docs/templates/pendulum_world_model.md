@@ -22,7 +22,17 @@ RL / world model 类实验监督模板。
 - 可能需要 `AEA_GYMNASIUM_SITE` 等 env（adapter 会从 host 环境转发）
 - 确认 `examples/pendulum_world_model/scripts/run_experiment.py` 可本地 smoke
 
-## CLI 示例
+## 推荐路径（外层三意图）
+
+```bash
+./scripts/aea.sh supervise start --text "监督 examples/pendulum_world_model，提高 eval_return，探索 lr hidden，每 30 分钟"
+# 人审后：
+./scripts/aea.sh supervise start --text "…" --approve --daemon
+./scripts/aea.sh supervise report --session <id>
+./scripts/aea.sh supervise stop --session <id>
+```
+
+## CLI 底层示例
 
 ```bash
 ./scripts/aea.sh plan start --text "监督 examples/pendulum_world_model，提高 eval_return，探索 lr hidden，每 30 分钟"
