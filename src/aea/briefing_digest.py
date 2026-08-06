@@ -8,7 +8,15 @@ from typing import Any
 
 from aea.decisions import max_queue_depth_for_gpus
 from aea.explore import DIRECTION_FAIL_LIMIT, baseline_run, exhausted_directions, metric_worse
-from aea.gpu import gpus_excluded_other_user, query_gpus, resolve_gpu_allowlist
+from aea.gpu import (
+    gpus_excluded_other_user,
+    launch_reserve_mb,
+    max_jobs_per_gpu,
+    pick_launch_gpu,
+    query_compute_app_memory,
+    query_gpus,
+    resolve_gpu_allowlist,
+)
 from aea.queue import pending_queue_count
 from aea.session import SessionStore, SkillRef
 from aea.state import CampaignState, RunRecord
@@ -68,8 +76,8 @@ def _read_effective_config(rec: RunRecord, whitelist: list[str]) -> dict[str, An
     return {k: cfg[k] for k in keys}
 
 
-def _run_row_base(rec: RunRecord) -> dict[str, Any]:
-    return {
+def _run_row_base(rec: RunRecord, *, used_gpu_memory_mb: int | None = None) -> dict[str, Any]:
+    row = {
         "run_id": rec.run_id,
         "status": rec.status,
         "best": _round_metric(rec.metric.best if rec.metric else None),
@@ -81,6 +89,11 @@ def _run_row_base(rec: RunRecord) -> dict[str, Any]:
         "direction": rec.explore_direction,
         "next_action": rec.next_action or "-",
     }
+    if used_gpu_memory_mb is not None:
+        row["used_gpu_memory_mb"] = used_gpu_memory_mb
+    if rec.pid is not None:
+        row["pid"] = rec.pid
+    return row
 
 
 def build_explore_history(
@@ -306,6 +319,9 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
         "recent_done": [],
         "best_run": None,
         "idle_gpus": [],
+        "packable_gpus": [],
+        "gpu_table": [],
+        "hardware": None,
         "excluded_other_user": [],
         "gpus_allowlist": cfg.get("gpus") or "all (any idle, this user)",
         "direction_exhausted": [],
@@ -313,6 +329,10 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
             "Prefer overrides expected to beat baseline/global best; "
             f"after {DIRECTION_FAIL_LIMIT} consecutive regressions on the same knob set, "
             "change direction (do not keep tweaking the same keys)."
+        ),
+        "packing_hint": (
+            "Default max_jobs_per_gpu=1 (one job/card) until GPU mem is observed; "
+            "then aea_update_hardware to set launch_reserve_mb≈need_mb*1.2–1.5 and raise max_jobs_per_gpu."
         ),
         "explore_history": None,
     }
@@ -341,9 +361,11 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     higher = bool(objective.get("higher_is_better", True))
     best_id: str | None = None
     best_val: float | None = None
+    pid_mem = query_compute_app_memory()
 
     for rec in state.runs.values():
-        row = _run_row_base(rec)
+        mem = pid_mem.get(int(rec.pid)) if rec.pid is not None else None
+        row = _run_row_base(rec, used_gpu_memory_mb=mem)
         if rec.next_action == "await_pi":
             digest["await_pi"].append(row)
         elif rec.status in ("running", "quiet"):
@@ -376,19 +398,68 @@ def experiment_status_digest(store: SessionStore, ref: SkillRef) -> dict[str, An
     from aea.campaign import HardwareConfig
 
     hw = HardwareConfig.from_dict(cfg.get("hardware") if isinstance(cfg.get("hardware"), dict) else None)
+    digest["hardware"] = hw.to_dict()
     gpus = query_gpus(hardware=hw)
     digest["excluded_other_user"] = gpus_excluded_other_user(gpus, hardware=hw)
     allowlist = resolve_gpu_allowlist(cfg.get("gpus"), hardware=hw)
-    reserved = {
-        r.gpu
-        for r in state.runs.values()
-        if r.status in ("running", "quiet") and r.gpu is not None
-    }
+    jobs_by_gpu: dict[int, int] = {}
+    for r in state.runs.values():
+        if r.status in ("running", "quiet") and r.gpu is not None:
+            jobs_by_gpu[int(r.gpu)] = jobs_by_gpu.get(int(r.gpu), 0) + 1
+    job_cap = max_jobs_per_gpu(hw)
+    digest["gpu_table"] = [
+        {
+            "index": g.index,
+            "mem_used_mb": g.mem_used_mb,
+            "free_mb": g.free_mb,
+            "util_pct": g.util_pct,
+            "session_jobs": jobs_by_gpu.get(g.index, 0),
+            "in_allowlist": g.index in allowlist,
+            "blocked_by_other_user": g.blocked_by_other_user,
+        }
+        for g in gpus
+        if g.index in allowlist or g.blocked_by_other_user
+    ]
+    # Legacy field: util-idle and under job cap (for older prompts)
     digest["idle_gpus"] = [
         g.index
         for g in gpus
-        if g.check_idle(hw) and g.index in allowlist and g.index not in reserved
+        if g.check_idle(hw)
+        and g.index in allowlist
+        and (job_cap is None or jobs_by_gpu.get(g.index, 0) < job_cap)
     ]
+    digest["packable_gpus"] = []
+    planned_jobs = dict(jobs_by_gpu)
+    planned_mb: dict[int, int] = {}
+    while True:
+        idx = pick_launch_gpu(
+            cfg.get("gpus"),
+            hardware=hw,
+            planned_mb=planned_mb,
+            planned_jobs=planned_jobs,
+            infos=gpus,
+        )
+        if idx is None:
+            break
+        digest["packable_gpus"].append(idx)
+        planned_jobs[idx] = planned_jobs.get(idx, 0) + 1
+        planned_mb[idx] = planned_mb.get(idx, 0) + launch_reserve_mb(hw)
+        # Cap briefing list length
+        if len(digest["packable_gpus"]) >= 16:
+            break
+    samples = [
+        r.get("used_gpu_memory_mb")
+        for r in digest["running"]
+        if isinstance(r.get("used_gpu_memory_mb"), int)
+    ]
+    if samples:
+        need = max(samples)
+        digest["packing_hint"] = (
+            f"Observed running used_gpu_memory_mb samples={samples} (max={need}). "
+            f"Consider aea_update_hardware launch_reserve_mb≈{int(need * 1.3)} "
+            f"and raise max_jobs_per_gpu when free_mb allows "
+            f"(current hardware={digest['hardware']})."
+        )
     return digest
 
 
@@ -410,6 +481,9 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
         "- New enqueue from the same parent replaces its pending queued siblings (latest hypothesis wins).",
         "- If `enqueue_backpressure=true`, wait for launch/completion before enqueueing more.",
         "- GPUs with other Linux users' compute apps are excluded (`excluded_other_user`).",
+        "- GPU packing: default `max_jobs_per_gpu=1`; after observing `used_gpu_memory_mb`, "
+        "call `aea_update_hardware` to tune `launch_reserve_mb` / `max_jobs_per_gpu` / `idle_min_free_mb`.",
+        "- Human-reviewed whitelist/objective/gpus/seed/project_root stay immutable after approve.",
     ]
     if not approved:
         notes = cfg.get("proposal_notes") or {}

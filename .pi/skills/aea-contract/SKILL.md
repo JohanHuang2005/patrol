@@ -34,7 +34,7 @@ Full spec: `docs/CONTRACT.md`. Template: `examples/toy_project/`.
 
 ## Config-only policy
 
-Exploration may only change whitelist keys in `overrides.txt` / Hydra overrides — not training source files. Runtime changes go through `aea_enqueue` / `aea_plan_revise` (see `.pi/skills/aea-ops`).
+Exploration may only change approved whitelist keys in `overrides.txt` / Hydra overrides — not training source files. After approve, runtime config changes go through `aea_enqueue` only; packing knobs via `aea_update_hardware`. Do not use `aea_plan_revise` on patrol (see `.pi/skills/aea-ops`).
 
 ## Removed / do not use
 

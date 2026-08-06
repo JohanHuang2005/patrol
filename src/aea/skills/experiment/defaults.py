@@ -17,6 +17,10 @@ DEFAULT_HARDWARE: dict[str, Any] = {
     "idle_mem_mb": 8000,
     "idle_util_pct": 50,
     "idle_min_free_mb": 4000,
+    # Per-launch reservation until nvidia-smi reflects new process memory.
+    "launch_reserve_mb": 2048,
+    # Conservative first wave: one job per GPU; patrol may raise after observing mem.
+    "max_jobs_per_gpu": 1,
     # None => max(2, 2 × usable GPU count) at enqueue time
     "max_queue_depth": None,
     "allow_other_user": False,

@@ -9,7 +9,13 @@ from aea.adapters.generic import GenericAdapter
 from aea.campaign import CampaignSpec, LaunchBlock
 from aea.decisions import budget_allows_launch, enqueue_from_pi, maybe_stop
 from aea.explore import record_explore_outcome
-from aea.gpu import gpus_excluded_other_user, pick_idle_gpu, query_gpus, resolve_gpu_allowlist
+from aea.gpu import (
+    gpus_excluded_other_user,
+    launch_reserve_mb,
+    pick_launch_gpu,
+    query_gpus,
+    resolve_gpu_allowlist,
+)
 from aea.monitor import refresh_all
 from aea.queue import attach_existing, enqueue_launch, mark_launched, pop_next_queued
 from aea.reports import write_tick_artifacts
@@ -107,21 +113,31 @@ class Engine:
                             f"direction_exhausted: `{outcome['direction']}` — Pi must change knobs/logic"
                         )
 
-        # Within this session: avoid double-booking a GPU already running here.
-        # Cross-session sharing is OK — other sessions' cards look busy via nvidia-smi idle heuristic.
-        reserved = {
-            r.gpu for r in state.runs.values() if r.status in ("running", "quiet") and r.gpu is not None
-        }
+        # Pack by free memory + max_jobs_per_gpu (default 1 = conservative first wave).
+        # Same session may co-locate jobs when headroom allows; other-user cards stay excluded.
+        planned_jobs: dict[int, int] = {}
+        for r in state.runs.values():
+            if r.status in ("running", "quiet") and r.gpu is not None:
+                planned_jobs[int(r.gpu)] = planned_jobs.get(int(r.gpu), 0) + 1
+        planned_mb: dict[int, int] = {}
+        reserve = launch_reserve_mb(hw)
         while True:
             ok, reason = budget_allows_launch(state, self.spec)
             if not ok:
                 maybe_stop(state, self.spec)
                 notes.append(f"launch blocked: {reason}")
                 break
-            gpu = pick_idle_gpu(self.spec.gpus, reserved=reserved, hardware=hw)
+            gpu = pick_launch_gpu(
+                self.spec.gpus,
+                hardware=hw,
+                planned_mb=planned_mb,
+                planned_jobs=planned_jobs,
+                infos=gpus,
+            )
             if gpu is None:
                 notes.append(
-                    "no idle GPU in allowlist — launch waits; enqueue is still allowed (await_pi)"
+                    "no packable GPU in allowlist (free mem / max_jobs_per_gpu) — "
+                    "launch waits; enqueue is still allowed (await_pi)"
                 )
                 break
             rec = pop_next_queued(state)
@@ -151,7 +167,8 @@ class Engine:
                     tmux=result.tmux_session or "",
                     run_dir=result.run_dir,
                 )
-                reserved.add(gpu)
+                planned_jobs[gpu] = planned_jobs.get(gpu, 0) + 1
+                planned_mb[gpu] = planned_mb.get(gpu, 0) + reserve
             else:
                 rec.status = "failed"
                 rec.terminal_reason = f"launch_failed: {result.message[-200:]}"

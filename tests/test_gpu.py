@@ -1,8 +1,16 @@
-"""Tests for GPU idle heuristics and other-user exclusion (no nvidia-smi required)."""
+"""Tests for GPU idle heuristics, packing, and other-user exclusion (no nvidia-smi required)."""
 
 from __future__ import annotations
 
-from aea.gpu import GpuInfo, idle_mem_threshold_mb, idle_util_threshold_pct, pick_idle_gpu, resolve_gpu_allowlist
+from aea.campaign import HardwareConfig
+from aea.gpu import (
+    GpuInfo,
+    idle_mem_threshold_mb,
+    idle_util_threshold_pct,
+    pick_idle_gpu,
+    pick_launch_gpu,
+    resolve_gpu_allowlist,
+)
 
 
 def test_idle_low_util_high_free():
@@ -96,6 +104,54 @@ def test_allow_other_user_env(monkeypatch):
     )
     monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0])
     assert pick_idle_gpu([]) == 0
+
+
+def test_pick_launch_gpu_prefers_most_free(monkeypatch):
+    g0 = GpuInfo(index=0, name="a", mem_total_mb=81920, mem_used_mb=10000, util_pct=5, processes=1)
+    g1 = GpuInfo(index=1, name="b", mem_total_mb=81920, mem_used_mb=500, util_pct=5, processes=0)
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0, g1])
+    hw = HardwareConfig(idle_min_free_mb=4000, max_jobs_per_gpu=2, launch_reserve_mb=2048)
+    assert pick_launch_gpu([0, 1], hardware=hw) == 1
+
+
+def test_pick_launch_gpu_respects_max_jobs_per_gpu(monkeypatch):
+    g0 = GpuInfo(index=0, name="a", mem_total_mb=81920, mem_used_mb=500, util_pct=1, processes=1)
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0])
+    hw = HardwareConfig(idle_min_free_mb=4000, max_jobs_per_gpu=1, launch_reserve_mb=2048)
+    assert pick_launch_gpu([0], hardware=hw, planned_jobs={0: 0}) == 0
+    assert pick_launch_gpu([0], hardware=hw, planned_jobs={0: 1}) is None
+
+
+def test_pick_launch_gpu_packs_when_cap_raised(monkeypatch):
+    g0 = GpuInfo(index=0, name="a", mem_total_mb=81920, mem_used_mb=500, util_pct=1, processes=1)
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0])
+    hw = HardwareConfig(idle_min_free_mb=4000, max_jobs_per_gpu=2, launch_reserve_mb=2048)
+    assert pick_launch_gpu([0], hardware=hw, planned_jobs={0: 1}, planned_mb={0: 2048}) == 0
+
+
+def test_pick_launch_gpu_stops_when_planned_mb_exhausts_free(monkeypatch):
+    g0 = GpuInfo(index=0, name="a", mem_total_mb=81920, mem_used_mb=500, util_pct=1, processes=0)
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0])
+    hw = HardwareConfig(idle_min_free_mb=4000, max_jobs_per_gpu=None, launch_reserve_mb=2048)
+    # free ≈ 81420; reserve almost all of it
+    assert (
+        pick_launch_gpu([0], hardware=hw, planned_jobs={0: 0}, planned_mb={0: 80000}) is None
+    )
+
+
+def test_pick_launch_gpu_skips_other_user(monkeypatch):
+    g0 = GpuInfo(
+        index=0,
+        name="other",
+        mem_total_mb=81920,
+        mem_used_mb=100,
+        util_pct=0,
+        processes=1,
+        blocked_by_other_user=True,
+    )
+    monkeypatch.setattr("aea.gpu.query_gpus", lambda *a, **k: [g0])
+    hw = HardwareConfig(idle_min_free_mb=4000, max_jobs_per_gpu=4)
+    assert pick_launch_gpu([0], hardware=hw) is None
 
 
 def test_dry_launch_nl_parsing():

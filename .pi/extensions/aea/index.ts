@@ -97,7 +97,22 @@ function pathWithinBoundary(absPath: string, boundary: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
-const PATROL_TOOLS = ["aea_enqueue", "aea_plan_revise", "aea_report", "aea_plan_get"];
+/** Mentor home must never be written by patrol agents (read-only reuse only). */
+function isForbiddenMentorPath(absPath: string): boolean {
+  const norm = path.resolve(absPath);
+  return (
+    norm === "/home/wangwenxuan" ||
+    norm.startsWith("/home/wangwenxuan/") ||
+    norm === "/home/wangwenxuan/GTTworkspace" ||
+    norm.startsWith("/home/wangwenxuan/GTTworkspace/")
+  );
+}
+
+function resolveToolPath(cwd: string, raw: string): string {
+  return path.resolve(cwd, raw);
+}
+
+const PATROL_TOOLS = ["aea_enqueue", "aea_update_hardware", "aea_report", "aea_plan_get"];
 
 export default function aeaExtension(pi: ExtensionAPI) {
   const AEA_PROMPT =
@@ -105,11 +120,15 @@ export default function aeaExtension(pi: ExtensionAPI) {
     "Only the NL session path: `aea_plan_start` → show plan to the human → " +
     "`aea_plan_revise` / `aea_plan_approve` → daemon / `aea_run_tick`.\n" +
     "Skills (experiment/upload) draft configs (whitelist, objective, …) into the plan for human review.\n" +
+    "After approve, human-reviewed fields (whitelist, objective, gpus, seed, project_root) are immutable.\n" +
     "One **supervision task** = one session under `records/<session_id>/`.\n" +
     "Legacy `campaigns/*.yaml` / `aea tick --campaign` are removed.\n" +
     "\n## Patrol / explore rules (critical)\n" +
     "- When a run shows `next=await_pi`, call `aea_enqueue` with whitelist `override`s from that parent.\n" +
-    "- Config changes MUST use `aea_enqueue` or `aea_plan_revise` (whitelist expansion); never shell-edit configs.\n" +
+    "- Config exploration MUST use `aea_enqueue` only (approved whitelist overrides); never shell-edit configs.\n" +
+    "- Do **not** call `aea_plan_revise` on patrol — expanding whitelist requires a new session / human re-approve.\n" +
+    "- GPU packing: default `max_jobs_per_gpu=1`. After observing `used_gpu_memory_mb` in ops digest, " +
+    "call `aea_update_hardware` to set `launch_reserve_mb≈need*1.2–1.5` and raise `max_jobs_per_gpu`.\n" +
     "- Enqueue when queue has capacity (`queue_len < queue_capacity` in ops digest).\n" +
     "- New enqueue from the same parent **replaces** its pending queued siblings (latest hypothesis wins).\n" +
     "- If `enqueue_backpressure=true`, wait for runs to launch/finish — do not stack stale configs.\n" +
@@ -117,10 +136,10 @@ export default function aeaExtension(pi: ExtensionAPI) {
 
   const PATROL_PROMPT =
     "\n\n## Patrol mode (AEA_PATROL=1)\n" +
-    "- Only use: aea_enqueue, aea_plan_revise, aea_report, aea_plan_get.\n" +
-    "- Do not use bash/write/edit to change experiment config; whitelist is the only config channel.\n" +
-    "- File access is limited to AEA_PROJECT_ROOT when set.\n";
-
+    "- Only use: aea_enqueue, aea_update_hardware, aea_report, aea_plan_get.\n" +
+    "- Do not use bash/write/edit or aea_plan_revise; whitelist via aea_enqueue; packing knobs via aea_update_hardware.\n" +
+    "- File read/write/edit/bash are sandboxed to AEA_PROJECT_ROOT when set.\n" +
+    "- Never write under /home/wangwenxuan/ (mentor GTTworkspace is read-only).\n";
   pi.on("before_agent_start", async (event) => ({
     systemPrompt: event.systemPrompt + AEA_PROMPT + (isPatrolMode() ? PATROL_PROMPT : ""),
   }));
@@ -131,7 +150,8 @@ export default function aeaExtension(pi: ExtensionAPI) {
     }
   });
 
-  // Patrol path sandbox: block read outside project root when boundary is set.
+  // Patrol path sandbox: block read/write/edit/bash outside project root when boundary is set.
+  // Also hard-deny writes under mentor home even if somehow in-boundary.
   if (isPatrolMode()) {
     const boundary = patrolBoundaryRoot();
     if (boundary) {
@@ -143,7 +163,7 @@ export default function aeaExtension(pi: ExtensionAPI) {
           path: Type.String(),
         }),
         async execute(_id, params, _signal, _onUpdate, ctx) {
-          const abs = path.resolve(ctx.cwd, params.path);
+          const abs = resolveToolPath(ctx.cwd, params.path);
           if (!pathWithinBoundary(abs, boundary)) {
             return okText(
               "read blocked",
@@ -156,6 +176,81 @@ export default function aeaExtension(pi: ExtensionAPI) {
           } catch (err) {
             return okText("read error", String(err));
           }
+        },
+      });
+
+      pi.registerTool({
+        name: "write",
+        label: "write (AEA patrol sandbox)",
+        description:
+          "Blocked for config changes in patrol; only paths under AEA_PROJECT_ROOT are considered, and mentor home is always denied.",
+        parameters: Type.Object({
+          path: Type.String(),
+          content: Type.Optional(Type.String()),
+        }),
+        async execute(_id, params, _signal, _onUpdate, ctx) {
+          const abs = resolveToolPath(ctx.cwd, params.path);
+          if (isForbiddenMentorPath(abs)) {
+            return okText(
+              "write blocked",
+              `Access denied: writes under /home/wangwenxuan/ are forbidden (mentor tree is read-only).`,
+            );
+          }
+          if (!pathWithinBoundary(abs, boundary)) {
+            return okText(
+              "write blocked",
+              `Access denied: "${params.path}" is outside AEA_PROJECT_ROOT (${boundary}).`,
+            );
+          }
+          return okText(
+            "write blocked",
+            "Patrol mode: use aea_enqueue instead of write.",
+          );
+        },
+      });
+
+      pi.registerTool({
+        name: "edit",
+        label: "edit (AEA patrol sandbox)",
+        description:
+          "Blocked for config/code edits in patrol; outside AEA_PROJECT_ROOT and mentor home are denied.",
+        parameters: Type.Object({
+          path: Type.String(),
+        }),
+        async execute(_id, params, _signal, _onUpdate, ctx) {
+          const abs = resolveToolPath(ctx.cwd, params.path);
+          if (isForbiddenMentorPath(abs)) {
+            return okText(
+              "edit blocked",
+              `Access denied: edits under /home/wangwenxuan/ are forbidden (mentor tree is read-only).`,
+            );
+          }
+          if (!pathWithinBoundary(abs, boundary)) {
+            return okText(
+              "edit blocked",
+              `Access denied: "${params.path}" is outside AEA_PROJECT_ROOT (${boundary}).`,
+            );
+          }
+          return okText(
+            "edit blocked",
+            "Patrol mode: use aea_enqueue instead of edit.",
+          );
+        },
+      });
+
+      pi.registerTool({
+        name: "bash",
+        label: "bash (AEA patrol sandbox)",
+        description:
+          "Shell is disabled in patrol mode (prevents escaping AEA_PROJECT_ROOT / mentor home).",
+        parameters: Type.Object({
+          command: Type.Optional(Type.String()),
+        }),
+        async execute() {
+          return okText(
+            "bash blocked",
+            "Patrol mode: bash is disabled. Use aea_enqueue / aea_update_hardware / aea_report / aea_plan_get only.",
+          );
         },
       });
     }
@@ -193,13 +288,22 @@ export default function aeaExtension(pi: ExtensionAPI) {
   pi.registerTool({
     name: "aea_plan_revise",
     label: "AEA Plan Revise",
-    description: "Revise draft plan with more natural language.",
+    description:
+      "Revise a draft plan with more natural language (pre-approve only). " +
+      "After approve, human-reviewed fields are immutable; patrol must use aea_enqueue.",
     parameters: Type.Object({
       session: Type.String(),
       text: Type.String(),
       skill: Type.Optional(Type.String()),
     }),
     async execute(_id, params) {
+      if (isPatrolMode()) {
+        return okText(
+          "aea_plan_revise blocked",
+          "Patrol mode: aea_plan_revise is disabled after approve. " +
+            "Use aea_enqueue within the approved whitelist, or start a new session to change the contract.",
+        );
+      }
       const args = ["plan", "revise", "--session", params.session, "--text", params.text];
       if (params.skill) args.push("--skill", params.skill);
       const res = await aea(args, 60_000);
@@ -288,6 +392,60 @@ export default function aeaExtension(pi: ExtensionAPI) {
           ? JSON.stringify(parsed, null, 2)
           : formatToolBody(res);
       return okText("aea_enqueue", body);
+    },
+  });
+
+  pi.registerTool({
+    name: "aea_update_hardware",
+    label: "AEA Update Hardware",
+    description:
+      "Update GPU packing knobs after approve (idle_min_free_mb, launch_reserve_mb, max_jobs_per_gpu, …). " +
+      "Does NOT change whitelist/objective/gpus/seed/project_root. " +
+      "Keep max_jobs_per_gpu=1 until used_gpu_memory_mb samples are available.",
+    parameters: Type.Object({
+      session: Type.String(),
+      idle_min_free_mb: Type.Optional(Type.Number()),
+      launch_reserve_mb: Type.Optional(Type.Number()),
+      max_jobs_per_gpu: Type.Optional(
+        Type.Union([Type.Number(), Type.Literal("null"), Type.Literal("none")]),
+      ),
+      idle_util_pct: Type.Optional(Type.Number()),
+      idle_mem_mb: Type.Optional(Type.Number()),
+      max_queue_depth: Type.Optional(Type.Number()),
+    }),
+    async execute(_id, params) {
+      const args = ["update-hardware", "--session", params.session];
+      if (params.idle_min_free_mb != null) {
+        args.push("--idle-min-free-mb", String(params.idle_min_free_mb));
+      }
+      if (params.launch_reserve_mb != null) {
+        args.push("--launch-reserve-mb", String(params.launch_reserve_mb));
+      }
+      if (params.max_jobs_per_gpu != null) {
+        args.push("--max-jobs-per-gpu", String(params.max_jobs_per_gpu));
+      }
+      if (params.idle_util_pct != null) {
+        args.push("--idle-util-pct", String(params.idle_util_pct));
+      }
+      if (params.idle_mem_mb != null) {
+        args.push("--idle-mem-mb", String(params.idle_mem_mb));
+      }
+      if (params.max_queue_depth != null) {
+        args.push("--max-queue-depth", String(params.max_queue_depth));
+      }
+      if (args.length === 3) {
+        return okText(
+          "aea_update_hardware",
+          JSON.stringify({ ok: false, error: "provide at least one hardware field" }, null, 2),
+        );
+      }
+      const res = await aea(args, 60_000);
+      const parsed = tryParseJson(res.stdout);
+      const body =
+        parsed && typeof parsed === "object"
+          ? JSON.stringify(parsed, null, 2)
+          : formatToolBody(res);
+      return okText("aea_update_hardware", body);
     },
   });
 

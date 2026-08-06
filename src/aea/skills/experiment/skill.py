@@ -103,7 +103,9 @@ class ExperimentSkill:
                     f"idle_mem_mb={hardware['idle_mem_mb']} "
                     f"idle_util_pct={hardware['idle_util_pct']} "
                     f"idle_min_free_mb={hardware['idle_min_free_mb']} "
-                    f"(skill defaults; override in plan or fork skill)"
+                    f"launch_reserve_mb={hardware['launch_reserve_mb']} "
+                    f"max_jobs_per_gpu={hardware['max_jobs_per_gpu']} "
+                    f"(skill defaults; packing knobs tunable after approve via aea_update_hardware)"
                 ),
                 "budgets": (
                     f"max_runs={budgets['max_runs']} max_llm_calls={budgets['max_llm_calls']} "
@@ -466,6 +468,13 @@ def _parse_hardware_hints(nl: str) -> dict[str, Any]:
     m = re.search(r"idle_min_free(?:_mb)?\s*[:=]?\s*(\d+)", nl, re.I)
     if m:
         out["idle_min_free_mb"] = int(m.group(1))
+    m = re.search(r"launch_reserve(?:_mb)?\s*[:=]?\s*(\d+)", nl, re.I)
+    if m:
+        out["launch_reserve_mb"] = int(m.group(1))
+    m = re.search(r"max_jobs_per_gpu\s*[:=]?\s*(\d+|null|none)", nl, re.I)
+    if m:
+        raw = m.group(1).lower()
+        out["max_jobs_per_gpu"] = None if raw in ("null", "none") else int(raw)
     m = re.search(r"max_queue_depth\s*[:=]?\s*(\d+)", nl, re.I)
     if m:
         out["max_queue_depth"] = int(m.group(1))

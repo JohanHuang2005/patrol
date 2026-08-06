@@ -9,6 +9,7 @@
 | [templates/cifar100_resnet.md](templates/cifar100_resnet.md) | CIFAR-100 监督任务 NL 模板 |
 | [templates/etth1_forecast.md](templates/etth1_forecast.md) | ETTh1 预测 NL 模板 |
 | [templates/pendulum_world_model.md](templates/pendulum_world_model.md) | Pendulum RL NL 模板 |
+| [templates/occupancy_energy_v2.md](templates/occupancy_energy_v2.md) | Occupancy-Energy 离线 RL 监督模板 |
 
 **术语**：一次**监督任务** = 一个 session（`records/<session_id>/`）。
 

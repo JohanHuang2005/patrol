@@ -21,11 +21,14 @@ class Budgets:
 
 @dataclass
 class HardwareConfig:
-    """GPU idle / ownership policy — populated from skill config."""
+    """GPU idle / packing / ownership policy — populated from skill config."""
 
     idle_mem_mb: int = 8000
     idle_util_pct: int = 50
     idle_min_free_mb: int = 4000
+    launch_reserve_mb: int = 2048
+    # None => no per-GPU job cap (memory headroom only); default 1 = conservative first wave
+    max_jobs_per_gpu: int | None = 1
     max_queue_depth: int | None = None
     allow_other_user: bool = False
 
@@ -40,6 +43,12 @@ class HardwareConfig:
         cleaned: dict[str, Any] = {}
         for k, v in data.items():
             if k not in known:
+                continue
+            if k == "max_jobs_per_gpu" and v is not None:
+                try:
+                    cleaned[k] = int(v)
+                except (TypeError, ValueError):
+                    continue
                 continue
             cleaned[k] = v
         return cls(**cleaned)

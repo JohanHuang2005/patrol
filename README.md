@@ -8,9 +8,9 @@
 
 研究员常要过夜扫超参、盯 GPU、对比多轮 trial。AEA 把这条链路产品化：
 
-1. **计划可审** — NL 生成 draft，人确认白名单 / 指标 / seed / GPU 后才跑  
-2. **探索有界** — 只改 `aea.project.yaml` 白名单内的 override；方向耗尽与 sanity bounds 防乱试  
-3. **值班不停** — daemon 周期 tick；Pi 巡逻可 enqueue / 修订白名单  
+1. **计划可审** — NL 生成 draft，人确认白名单 / 指标 / seed / GPU 后才跑；approve 后人审字段不可变  
+2. **探索有界** — 只改已批准 whitelist 内的 override；方向耗尽与 sanity bounds 防乱试；扩白名单须新 session  
+3. **值班不停** — daemon 周期 tick；Pi 巡逻只 `aea_enqueue` / `aea_update_hardware`（显存装箱可调）  
 4. **记录可查** — `session.json` + `runtime.json` + `journal.jsonl`，按需 `report.md`
 
 ## 快速开始

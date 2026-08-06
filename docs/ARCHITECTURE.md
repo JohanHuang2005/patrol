@@ -60,7 +60,7 @@ flowchart TB
 | Adapter | `adapters/generic.py` | Launch via contract; write `run_manifest.json` |
 | Monitor | `monitor.py` | Read `metrics.jsonl`, infer done/failed/stalled |
 | Guardrails | `guardrails.py` | Whitelist-only overrides; project boundary via skill capability |
-| Pi | `.pi/extensions/aea/` + `aea-ops` | Inner patrol via `aea_enqueue` / `aea_plan_revise` |
+| Pi | `.pi/extensions/aea/` + `aea-ops` | Inner patrol via `aea_enqueue` (approved whitelist only) |
 
 ### Skill vs agent vs project
 
@@ -94,13 +94,18 @@ so Pi can condition new enqueues on what already failed or worked.
 
 Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sessions).
 
-### GPU ownership
+### GPU ownership & packing
 
-- Idle thresholds / queue depth default from **experiment skill** (`hardware` in frozen `spec` → in-memory CampaignSpec).
+- Idle / packing thresholds default from **experiment skill** (`hardware` in frozen `spec` → in-memory CampaignSpec):
+  - `idle_min_free_mb` — free memory required before another launch
+  - `launch_reserve_mb` — per-launch reservation until nvidia-smi catches up
+  - `max_jobs_per_gpu` — session concurrent jobs per card (default `1` for a conservative first wave; patrol may raise)
 - Boundary is **this Linux user vs others** (`AEA_GPU_OWNER_USER`, default login/`USER`).
 - Optional ops env overrides: `AEA_GPU_*`, `AEA_MAX_QUEUE_DEPTH` (when set, override skill values).
 - GPUs with other users' compute apps → `excluded_other_user`, never launched on.
-- Empty `gpus` = share idle pool among this user's sessions (not one-session-one-card lock).
+- Empty `gpus` = share idle pool among this user's sessions.
+- Same session may **pack multiple jobs on one GPU** when free memory and `max_jobs_per_gpu` allow (not a hard one-job-per-card lock).
+- Human-reviewed fields stay frozen after approve; **hardware packing knobs** may be updated at runtime via `aea update-hardware` / patrol `aea_update_hardware`.
 
 ### Explore constraints
 
@@ -109,9 +114,11 @@ Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sess
 
 ## Config change channels (guardrails)
 
-1. **Running explore**: `aea enqueue --override key=value` — keys must be in explore whitelist; subject to direction/sanity checks.
-2. **Whitelist expansion**: `aea plan revise` while `status=running` — new keys auto-applied if ⊆ project `aea.project.yaml` whitelist; logged as journal `spec_revise` (debug may also write under `debug/changes/`).
-3. **Patrol mode**: Pi sets `AEA_PATROL=1` + `AEA_PROJECT_ROOT`; file read sandboxed to project root.
+1. **Pre-approve drafting**: `aea plan revise` may freely edit human-reviewed fields (`whitelist`, `objective`, `gpus`, `seed`, `project_root`).
+2. **After approve (immutable contract)**: those fields are frozen in `session.json` `spec`. Mid-run `plan revise` cannot change them (attempts are ignored and logged). Expanding the whitelist requires a **new session** / human re-approve before run.
+3. **Running explore**: `aea enqueue --override key=value` — keys must be in the **approved** explore whitelist; subject to direction/sanity checks. This is the only hyperparameter channel on patrol.
+4. **Packing knobs (unlocked)**: `aea update-hardware` / patrol `aea_update_hardware` may tune `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu` (etc.) without touching the human-reviewed contract.
+5. **Patrol mode**: Pi sets `AEA_PATROL=1` + `AEA_PROJECT_ROOT`; file I/O sandboxed to project root; `aea_plan_revise` is not in the patrol tool set.
 
 No other path should mutate training hyperparameters.
 

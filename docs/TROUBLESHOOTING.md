@@ -2,18 +2,19 @@
 
 ## Run stuck at `await_gpu`
 
-**Symptom**: `aea supervise report` / ops digest shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU in allowlist`.
+**Symptom**: `aea supervise report` / ops digest shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU` / `no packable GPU in allowlist`.
 
 **Causes**:
-- All GPUs busy or fail idle heuristic (util/mem/procs).
+- All GPUs busy or fail free-mem / `max_jobs_per_gpu` packing (default first wave: one job per card).
 - Cards listed under `excluded_other_user` (other Linux users' compute apps) — AEA will never launch there.
-- Empty `gpus` allowlist scans usable cards for **this user**; none pass `gpu.is_idle`.
+- Empty `gpus` allowlist scans usable cards for **this user**; none pass packing checks.
 
 **Actions**:
-1. Check GPU table + `excluded_other_user` in report / briefing ops digest（`runtime.json` 为热状态 SSOT；`status.md` 不再落盘）。
+1. Check `gpu_table` / `packable_gpus` / `excluded_other_user` in report / briefing ops digest（`runtime.json` 为热状态 SSOT；`status.md` 不再落盘）。
 2. Prefer editing skill defaults (`src/aea/skills/experiment/defaults.py` → `DEFAULT_HARDWARE`)
-   or the session `draft_spec`/`spec` `hardware` block; optional env overrides (see [DEPLOY.md](DEPLOY.md)):
-   - `AEA_GPU_IDLE_MEM_MB` / `AEA_GPU_IDLE_UTIL` / `AEA_GPU_IDLE_MIN_FREE_MB`
+   or runtime packing via `aea update-hardware` / patrol `aea_update_hardware` (does **not** touch whitelist):
+   - `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu`
+   - optional env: `AEA_GPU_IDLE_MEM_MB` / `AEA_GPU_IDLE_UTIL` / `AEA_GPU_IDLE_MIN_FREE_MB`
    - `AEA_GPU_OWNER_USER` if login detection is wrong
 3. Prefer subset: NL `gpu 0` before approve (still excluded if other user occupies it).
 4. Dry run: NL `干跑` / `dry_launch true` — no real GPU needed.
@@ -81,8 +82,8 @@
 1. Read `journal.jsonl` for exact `trial` reason（或 `aea supervise report` 的 Trials 段）。
 2. If `direction_exhausted`, enqueue a **different key set** (see ops digest `direction_exhausted` / briefing 换方向).
 3. Check briefing `explore_history`: avoid repeating overrides that already `failed` / `worse`; fork from `global_best`.
-4. Expand whitelist: `aea plan revise --session <id> --text "也探索 batch_size"` (auto if in project contract).
-5. Wait for GPU — enqueue respects queue depth; only launch needs idle GPU.
+4. Missing knob after approve: stay within approved whitelist, or start a **new session** and re-approve (do **not** `plan revise` to expand mid-run).
+5. Wait for GPU — enqueue respects queue depth; launch needs a packable GPU (`free_mb` + `max_jobs_per_gpu`).
 
 ## Records 目录膨胀
 

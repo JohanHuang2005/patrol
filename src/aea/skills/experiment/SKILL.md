@@ -22,7 +22,7 @@ that provides `aea.project.yaml`.
 
 | Block | Purpose |
 |-------|---------|
-| `hardware` | GPU idle thresholds, queue depth, other-user policy |
+| `hardware` | GPU idle/packing thresholds (`idle_min_free_mb`, `launch_reserve_mb`, `max_jobs_per_gpu`), queue depth, other-user policy |
 | `sanity_bounds` | Numeric override guardrails |
 | `explore` | `quiet_sec` / `stall_sec` / `max_new_variants_per_tick` |
 | `patrol` | Patrol timeout 等（会话唤醒间隔以 `session.schedule` 为准） |
@@ -47,6 +47,8 @@ Stored under `session.json` → `draft_spec` / frozen `spec`（可执行）与 `
 ## Runtime
 
 After `aea plan approve`（或 `supervise start --approve`），可执行契约冻结到 `session.json` 的 `spec.experiment`。  
+**人审字段不可变**：`whitelist` / `objective` / `gpus` / `seed` / `project_root` 在 approve 后不可再经 `plan revise` 改写；探索只走 `aea_enqueue`（白名单内 overrides）。扩白名单须新 session 并重新人审。
+
 每个 wake：`build_campaign_spec` → Engine tick（普通模式**不**重写 campaign yaml；debug 可导出 `debug/campaign.from_plan.yaml`）。
 
 热状态：`runtime.json`。决策与进度：`journal.jsonl`（`trial` / `run_progress` / `think`）。

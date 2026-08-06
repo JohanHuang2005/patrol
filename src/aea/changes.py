@@ -24,7 +24,7 @@ def record_change(
     # Map change kinds → journal kinds
     if kind in ("plan_approve", "plan_draft", "plan_revision", "plan"):
         jkind = "lifecycle"
-    elif kind in ("whitelist_expand",):
+    elif kind in ("whitelist_expand", "locked_fields_ignored", "hardware_update"):
         jkind = "spec_revise"
     elif kind == "tick":
         # Fat tick changes are dropped in normal mode (progress goes via run_progress).
@@ -69,6 +69,16 @@ def _slim_payload(kind: str, payload: dict[str, Any], *, debug: bool) -> dict[st
         return {
             "added": payload.get("added"),
             "whitelist": payload.get("whitelist"),
+        }
+    if kind == "locked_fields_ignored":
+        return {
+            "ignored": payload.get("ignored"),
+            "status": payload.get("status"),
+        }
+    if kind == "hardware_update":
+        return {
+            "updates": payload.get("updates"),
+            "after": payload.get("after"),
         }
     if kind in ("plan_approve", "plan_draft", "plan_revision", "plan"):
         # Keep metadata only — not full plan dump

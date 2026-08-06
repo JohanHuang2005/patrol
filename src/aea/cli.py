@@ -36,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="AEA — NL plan → human approve → skill runtime (no legacy campaign CLI).",
     )
     sub = p.add_subparsers(dest="cmd", required=True)
+    # NOTE: top-level commands include enqueue, update-hardware, attach, …
 
     plan_p = sub.add_parser("plan", help="Natural-language plan lifecycle")
     plan_sub = plan_p.add_subparsers(dest="plan_cmd", required=True)
@@ -97,6 +98,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Whitelist override key=value (repeatable)",
     )
     enq.add_argument("--hypothesis", default="", help="Short reason for this explore step")
+
+    uh = sub.add_parser(
+        "update-hardware",
+        help="Update GPU packing hardware knobs (post-approve; does not touch whitelist/seed/gpus)",
+    )
+    uh.add_argument("--session", required=True)
+    uh.add_argument("--idle-min-free-mb", type=int, default=None)
+    uh.add_argument("--launch-reserve-mb", type=int, default=None)
+    uh.add_argument(
+        "--max-jobs-per-gpu",
+        default=None,
+        help="Integer, or 'null'/'none' to disable per-GPU job cap (memory-only packing)",
+    )
+    uh.add_argument("--idle-util-pct", type=int, default=None)
+    uh.add_argument("--idle-mem-mb", type=int, default=None)
+    uh.add_argument("--max-queue-depth", type=int, default=None)
 
     att = sub.add_parser("attach", help="Attach an existing run directory to a session")
     att.add_argument("--session", required=True)
@@ -309,6 +326,39 @@ def main(argv: list[str] | None = None) -> int:
                 indent=2,
             )
         )
+        return 0
+
+    if args.cmd == "update-hardware":
+        from aea.hardware_update import update_hardware
+
+        store = _open_session(root, args.session)
+        updates: dict = {}
+        if args.idle_min_free_mb is not None:
+            updates["idle_min_free_mb"] = args.idle_min_free_mb
+        if args.launch_reserve_mb is not None:
+            updates["launch_reserve_mb"] = args.launch_reserve_mb
+        if args.max_jobs_per_gpu is not None:
+            raw = str(args.max_jobs_per_gpu).strip().lower()
+            updates["max_jobs_per_gpu"] = None if raw in ("null", "none") else int(raw)
+        if args.idle_util_pct is not None:
+            updates["idle_util_pct"] = args.idle_util_pct
+        if args.idle_mem_mb is not None:
+            updates["idle_mem_mb"] = args.idle_mem_mb
+        if args.max_queue_depth is not None:
+            updates["max_queue_depth"] = args.max_queue_depth
+        if not updates:
+            print(
+                "error: provide at least one hardware flag "
+                "(--launch-reserve-mb / --max-jobs-per-gpu / --idle-min-free-mb / …)",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            result = update_hardware(store, updates)
+        except (ValueError, RuntimeError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
     if args.cmd == "attach":

@@ -117,11 +117,13 @@ seed_queue:
 
 ## 动作边界与 guardrails
 
-- **唯一配置通道**：`aea enqueue --override key=value`（运行期）或 `aea plan revise`（扩展 whitelist，仅限项目 `aea.project.yaml` whitelist 子集，自动生效并写入 journal `spec_revise`）。
+- **Approve 前人审字段可改**：`aea plan revise`（drafting）可改 `whitelist` / `objective` / `gpus` / `seed` / `project_root`。
+- **Approve 后人审字段不可变**：上述字段冻结在 `spec`；运行期唯一配置通道是 `aea enqueue --override key=value`（key 必须 ⊆ 已批准 whitelist）。扩白名单须**新开 session** 并重新人审 approve，不可在 running 中 `plan revise` 扩白名单。
 - 不允许通过 shell/改代码绕过 whitelist 改超参。
 - Explore：enqueue 的 override **key 集合**记为 direction；子 run 相对 enqueue 时的 reference（baseline / global best）连续变差 ≥3 次 → 拒绝同方向（`direction_exhausted`），须换 knob 组合。荒谬数值（如过大 `batch_size`）可由 sanity bounds 拒绝。
-- GPU：有**非当前 Linux 用户** compute 进程的卡对 AEA 不可用；`gpus: []` 表示在本用户可用池中交叉选卡。
-- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`AEA_PROJECT_ROOT`）。
+- GPU：有**非当前 Linux 用户** compute 进程的卡对 AEA 不可用；`gpus: []` 表示在本用户可用池中交叉选卡。同 session 可按显存装箱共卡（`hardware.idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu`）；默认 `max_jobs_per_gpu=1`，巡逻可用 `aea update-hardware` 按实测显存调高并发。
+- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`AEA_PROJECT_ROOT`）：`read`/`write`/`edit`/`bash` 均沙箱化；`write`/`edit`/`bash` 即使在边界内也拒绝（只许 `aea_enqueue` / `aea_update_hardware`；完整 `aea_plan_revise` 在巡逻中禁用）。
+- 硬禁止写入 `/home/wangwenxuan/`（mentor 树只读）。
 - 新 run = 新目录 + 新进程；不在训练中 kill+relaunch。
 - **launch 必须带回 `run_dir`**，否则无法监测指标。
 - attach + explore 时须非空 `seed_queue` 或 `explore_template`。

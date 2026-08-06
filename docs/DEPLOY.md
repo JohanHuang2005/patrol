@@ -30,7 +30,7 @@ pytest -q
 
 ```bash
 ./scripts/pi.sh
-# Pi 工具：aea_plan_* · aea_run_tick · aea_enqueue · aea_report
+# Drafting：aea_plan_* ；Patrol：aea_enqueue · aea_update_hardware · aea_report · aea_plan_get
 # 文档：.pi/skills/aea-ops/SKILL.md
 ```
 
@@ -45,15 +45,18 @@ pytest -q
 ./scripts/aea.sh run stop --session <id>
 ./scripts/aea.sh run resume --session <id>             # 恢复中断的 daemon
 ./scripts/aea.sh report --session <id>
+./scripts/aea.sh enqueue --session <id> --override key=value
+./scripts/aea.sh update-hardware --session <id> --launch-reserve-mb 768 --max-jobs-per-gpu 4
 ./scripts/aea.sh attach --session <id> --run-dir <path>
 ./scripts/aea.sh token sync --session <id>             # 仅 debug session 有意义
 ```
 
 ## GPU 策略
 
-- `gpus: []`（默认）：在**对本 Linux 用户可用**的空闲 GPU 中交叉选卡（多 session 共享池，不锁死单卡）。
+- `gpus: []`（默认）：在**对本 Linux 用户可用**的空闲 GPU 中交叉选卡（多 session 共享池）。
 - `gpus: [0, 2]`：候选子集；若卡上有**他人** compute 进程仍会剔除并写入 notes / `excluded_other_user`。
 - 他人占用的卡永不 launch（除非 `AEA_GPU_ALLOW_OTHER_USER=1`）。
+- **显存装箱**：同 session 可按 `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu` 共卡；默认 `max_jobs_per_gpu=1`（首轮保守），巡逻用 `aea update-hardware` 按实测显存调高。
 - **干跑**：NL 含 `干跑` / `dry_launch true` / `dry run` → 不占 GPU。
 
 ## 默认预算（约 4 天长跑）
@@ -105,8 +108,9 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 
 ## Patrol 边界
 
-- `AEA_PATROL=1` + `AEA_PROJECT_ROOT=<abs path>`：Pi 仅启用 `aea_*` 工具；`read` 限制在项目根内。
-- 配置变更必须走 `aea_enqueue` 或 `aea_plan_revise`（whitelist 扩展）。
+- `AEA_PATROL=1` + `AEA_PROJECT_ROOT=<abs path>`：Pi 仅启用 `aea_*` 工具；`read` / `write` / `edit` / `bash` 均限制在项目根内（write/edit/bash 在边界内也直接拒绝，强制走 whitelist）。
+- 硬禁止写入 `/home/wangwenxuan/`（mentor GTTworkspace 只读复用）。
+- 运行期配置变更必须走 `aea_enqueue`（已批准 whitelist 内 overrides）；装箱参数走 `aea_update_hardware`。approve 后人审字段不可变，扩白名单须新 session。
 
 ## Layout
 
@@ -136,5 +140,5 @@ LICENSE           MIT
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 架构与审计链 |
 | [CONTRACT.md](CONTRACT.md) | 项目契约 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见问题 |
-| [templates/](templates/) | cifar / etth1 / pendulum NL 模板 |
+| [templates/](templates/) | cifar / etth1 / pendulum / occupancy NL 模板 |
 | [../.cursor/skills/aea-caller/SKILL.md](../.cursor/skills/aea-caller/SKILL.md) | 外层三意图 |

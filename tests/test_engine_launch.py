@@ -84,7 +84,7 @@ def test_engine_tick_dry_launch(tmp_path: Path, monkeypatch):
 
     from aea.campaign import load_campaign
 
-    monkeypatch.setattr("aea.engine.pick_idle_gpu", lambda *a, **k: 0)
+    monkeypatch.setattr("aea.engine.pick_launch_gpu", lambda *a, **k: 0)
 
     spec = load_campaign(cy)
     engine = Engine(spec, aea_root)

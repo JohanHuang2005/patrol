@@ -8,11 +8,16 @@ from typing import Any
 
 from aea.session import Plan, SessionMeta, SessionStore, SkillRef
 from aea.skills import draft_skill_configs, get_skill, list_skills, plan_skill_ref, suggest_skills
-from aea.skills.base import CAP_CAMPAIGN, CAP_EXPLORE, CAP_PROJECT_ROOT, CAP_UPLOAD, apply_nl_schedule_hints
+from aea.skills.base import CAP_CAMPAIGN, CAP_PROJECT_ROOT, CAP_UPLOAD, apply_nl_schedule_hints
 from aea.defaults import apply_nl_budget_hints, propose_campaign_budgets
 from aea.transcript import append_event
 from aea.changes import record_change
-from aea.guardrails import apply_whitelist_expansion_to_plan
+
+# Human-reviewed experiment fields: immutable after approve (patrol/enqueue cannot rewrite).
+LOCKED_AFTER_APPROVE = frozenset({"whitelist", "objective", "gpus", "seed", "project_root"})
+_POST_APPROVE_STATUSES = frozenset({"approved", "running", "stopped", "completed"})
+
+
 def plan_start(
     aea_root: Path,
     text: str,
@@ -88,7 +93,8 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         raise RuntimeError("no plan to revise")
     store.write_brief(text, append_revision=text)
     meta = store.load_meta()
-    was_running = bool(meta and meta.status == "running")
+    status = str(meta.status) if meta else "drafting"
+    post_approve = status in _POST_APPROVE_STATUSES
 
     if skills:
         chosen_names = skills
@@ -109,16 +115,25 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
     payloads = draft_skill_configs(text, chosen_names, ctx)
     new_skills: list[SkillRef] = []
     prev_by_name = {s.name: s for s in prev.skills}
+    ignored_locked: list[str] = []
     for p in payloads:
         name = p["name"]
         cfg = dict(p["config"])
         if name in prev_by_name:
             merged = dict(prev_by_name[name].config)
             for k, v in cfg.items():
+                if post_approve and k in LOCKED_AFTER_APPROVE:
+                    if not _locked_field_equal(merged.get(k), v):
+                        ignored_locked.append(f"{name}.{k}")
+                    continue
                 if k == "gpus":
                     merged["gpus"] = list(v or [])
                 elif v not in (None, "", [], {}):
                     merged[k] = v
+            if post_approve:
+                for k in LOCKED_AFTER_APPROVE:
+                    if k in prev_by_name[name].config:
+                        merged[k] = _copy_locked_value(prev_by_name[name].config[k])
             cfg = merged
         new_skills.append(SkillRef(name=name, config=cfg))
 
@@ -136,45 +151,42 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
     apply_nl_budget_hints(plan, text)
     _sync_experiment_budgets(plan, text)
 
-    whitelist_expand_errors: list[str] = []
-    if was_running:
-        ref = plan_skill_ref(plan, CAP_EXPLORE)
-        prev_exp = plan_skill_ref(prev, CAP_EXPLORE)
-        if ref is not None:
-            prev_wl = list((prev_exp.config.get("whitelist") if prev_exp else []) or [])
-            new_wl = list(ref.config.get("whitelist") or [])
-            proposed = [k for k in new_wl if k not in prev_wl]
-            if proposed:
-                _, errs = apply_whitelist_expansion_to_plan(plan, proposed, store=store)
-                whitelist_expand_errors.extend(errs)
-                if not errs:
-                    record_change(
-                        store,
-                        kind="whitelist_expand",
-                        summary=f"Auto-expanded whitelist: {proposed}",
-                        payload={"added": proposed, "whitelist": ref.config.get("whitelist")},
-                    )
-                    try:
-                        from aea.skills.experiment.skill import build_campaign_spec
+    # Post-approve: human-reviewed fields stay frozen; whitelist expansion is disabled.
+    if post_approve:
+        for ref in plan.skills:
+            prev_cfg = (prev_by_name.get(ref.name).config if ref.name in prev_by_name else {}) or {}
+            for k in LOCKED_AFTER_APPROVE:
+                if k in prev_cfg:
+                    ref.config[k] = _copy_locked_value(prev_cfg[k])
 
-                        build_campaign_spec(store, dict(ref.config))
-                    except ValueError:
-                        pass
-
-    warnings: list[str] = list(whitelist_expand_errors)
+    warnings: list[str] = []
+    if ignored_locked:
+        uniq = sorted(set(ignored_locked))
+        warnings.append(
+            "ignored_locked_fields="
+            + ",".join(uniq)
+            + " (immutable after approve; use aea_enqueue within whitelist or start a new session)"
+        )
     for ref in plan.skills:
         warnings.extend(get_skill(ref.name).validate_config(ref.config))
     if warnings:
         plan.notes = (plan.notes + f"\n\nValidation warnings (v{plan.version}):\n- " + "\n- ".join(warnings)).strip()
 
-    if meta and not was_running:
+    if meta and not post_approve:
         meta.status = "drafting"
         store.save_meta(meta)
     store.save_plan(plan)
-    if was_running:
-        # Keep frozen executable spec in sync after running revise (e.g. whitelist expand)
+    if post_approve:
+        # Sync frozen spec for non-locked skill fields; locked keys already restored above.
         store.freeze_spec_from_draft()
     append_event(store, role="user", content=text, event_type="plan_revise")
+    if ignored_locked:
+        record_change(
+            store,
+            kind="locked_fields_ignored",
+            summary=f"ignored_locked_fields={sorted(set(ignored_locked))}",
+            payload={"ignored": sorted(set(ignored_locked)), "status": status},
+        )
     record_change(
         store,
         kind="plan_revision",
@@ -182,6 +194,25 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         payload={"before": prev.to_dict(), "after": plan.to_dict()},
     )
     return plan
+
+
+def _copy_locked_value(value: Any) -> Any:
+    if isinstance(value, list):
+        return list(value)
+    if isinstance(value, dict):
+        return dict(value)
+    return value
+
+
+def _locked_field_equal(prev: Any, new: Any) -> bool:
+    """True if NL proposal matches the locked value (ignore empty NL proposals)."""
+    if new in (None, "", [], {}):
+        return True
+    if isinstance(prev, list) and isinstance(new, list):
+        return list(prev) == list(new)
+    if isinstance(prev, dict) and isinstance(new, dict):
+        return dict(prev) == dict(new)
+    return prev == new
 
 
 def plan_approve(store: SessionStore) -> Plan:
