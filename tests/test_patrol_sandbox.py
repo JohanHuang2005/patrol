@@ -25,7 +25,6 @@ def test_path_within_boundary_rejects_escape(tmp_path: Path):
 
 def test_forbidden_prefixes_empty_by_default(monkeypatch):
     monkeypatch.delenv("PATROL_FORBIDDEN_WRITE_PREFIXES", raising=False)
-    monkeypatch.delenv("AEA_FORBIDDEN_WRITE_PREFIXES", raising=False)
     assert forbidden_write_prefixes() == []
     assert not is_forbidden_write_path("/tmp/anything")
 
@@ -50,7 +49,6 @@ def test_assert_writable_rejects_forbidden_even_inside_fake_boundary(monkeypatch
 
 def test_assert_writable_ok_inside_project(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("PATROL_FORBIDDEN_WRITE_PREFIXES", raising=False)
-    monkeypatch.delenv("AEA_FORBIDDEN_WRITE_PREFIXES", raising=False)
     target = tmp_path / "runs" / "r1"
     target.mkdir(parents=True)
     assert assert_writable_path(target, tmp_path) is None

@@ -509,7 +509,6 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
             out["hint"] = "Approved." + (" Daemon start requested." if args.daemon else " Start daemon with patrol run start.")
         print(json.dumps(out, ensure_ascii=False, indent=2))
         os.environ["PATROL_ACTIVE_SESSION"] = store.session_id
-        os.environ["AEA_ACTIVE_SESSION"] = store.session_id  # legacy compat
         return 0
 
     if args.supervise_cmd == "report":

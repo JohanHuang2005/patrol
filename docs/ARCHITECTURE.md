@@ -2,7 +2,7 @@
 
 ## Overview
 
-patrol（auto-experiment-agentic）将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录。
+patrol 将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录。
 
 外层（Cursor / Codex / Claude）经 `.cursor/skills/patrol-caller` 使用三意图 **start / report / stop**；可执行契约冻结在 `session.json` 的 `spec`，Engine 内存构造 `CampaignSpec`（普通模式不写 campaign yaml）。
 

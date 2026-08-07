@@ -84,12 +84,12 @@ function formatToolBody(res: { code: number; stdout: string; stderr: string }, m
 }
 
 function patrolBoundaryRoot(): string | null {
-  const root = process.env.PATROL_PROJECT_ROOT || process.env.AEA_PROJECT_ROOT;
+  const root = process.env.PATROL_PROJECT_ROOT;
   return root && root.trim() ? path.resolve(root.trim()) : null;
 }
 
 function isPatrolMode(): boolean {
-  return process.env.PATROL_MODE === "1" || process.env.AEA_PATROL === "1";
+  return process.env.PATROL_MODE === "1";
 }
 
 function pathWithinBoundary(absPath: string, boundary: string): boolean {
@@ -99,10 +99,7 @@ function pathWithinBoundary(absPath: string, boundary: string): boolean {
 
 /** Optional deny-list from PATROL_FORBIDDEN_WRITE_PREFIXES (comma-separated). */
 function forbiddenWritePrefixes(): string[] {
-  const raw =
-    process.env.PATROL_FORBIDDEN_WRITE_PREFIXES ||
-    process.env.AEA_FORBIDDEN_WRITE_PREFIXES ||
-    "";
+  const raw = process.env.PATROL_FORBIDDEN_WRITE_PREFIXES || "";
   return raw
     .split(",")
     .map((p) => p.trim())

@@ -66,15 +66,15 @@ def plan_skill_ref(plan: Plan | None, capability: str) -> SkillRef | None:
         return None
     names = set(skills_with_capability(capability))
     if not names:
-        # Fallback: legacy name match for older plans / partial registries.
-        legacy = {
+        # Capability registry empty: map well-known capabilities to built-in skills.
+        fallback = {
             CAP_PROJECT_ROOT: "experiment",
             CAP_CAMPAIGN: "experiment",
             CAP_EXPLORE: "experiment",
             CAP_UPLOAD: "upload",
         }.get(capability)
-        if legacy:
-            names = {legacy}
+        if fallback:
+            names = {fallback}
     for ref in plan.skills:
         if ref.name in names:
             return ref

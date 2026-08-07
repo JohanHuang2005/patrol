@@ -64,8 +64,8 @@ cp .pi/agent/trust.example.json .pi/agent/trust.json     # 按需改
 |------|------|
 | `src/patrol/` | Python 包与 skills |
 | `tests/` | 测试 |
-| `docs/` | ARCHITECTURE · DEPLOY · CONTRACT · TROUBLESHOOTING · UPLOAD_CRUP · templates |
-| `examples/` | 示例实验项目（`patrol.project.yaml`；兼容旧名 `aea.project.yaml`） |
+| `docs/` | ARCHITECTURE · DEPLOY · CONTRACT · UPLOAD_CRUP · CONTRIBUTING · templates |
+| `examples/` | 示例实验项目（`patrol.project.yaml`） |
 | `scripts/patrol.sh` | CLI 包装 |
 | `scripts/pi.sh` | Pi 主交互（仅此两个脚本） |
 | `.cursor/skills/patrol-caller` | 外层三意图 Caller Skill |
@@ -94,4 +94,4 @@ cp .pi/agent/trust.example.json .pi/agent/trust.json     # 按需改
 
 可选沙箱：`PATROL_FORBIDDEN_WRITE_PREFIXES=/path/to/read_only_tree`（逗号分隔）。时区：`PATROL_TZ`（默认 `Asia/Shanghai`）。
 
-文档：[docs/DEPLOY.md](docs/DEPLOY.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
+文档：[docs/DEPLOY.md](docs/DEPLOY.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)

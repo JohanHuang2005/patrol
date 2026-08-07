@@ -307,11 +307,9 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         **os.environ,
         "no_proxy": os.environ.get("no_proxy", "127.0.0.1,localhost"),
         "PATROL_MODE": "1",
-        "AEA_PATROL": "1",  # legacy compat for older extension/tools
     }
     if boundary is not None:
         patrol_env["PATROL_PROJECT_ROOT"] = str(boundary)
-        patrol_env["AEA_PROJECT_ROOT"] = str(boundary)  # legacy compat
     prompt = (
         "You are on patrol for an approved session. Follow the briefing.\n"
         "Use patrol tools only (`patrol_enqueue`, `patrol_update_hardware`, `patrol_report`, `patrol_plan_get`). "

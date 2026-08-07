@@ -1,6 +1,6 @@
 # patrol Experiment Project Contract (v1)
 
-任何实验项目只要满足本契约，即可被 `auto-experiment-agentic` 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**唯一支持的适配器：`generic`。**
+任何实验项目只要满足本契约，即可被 **patrol** 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**唯一支持的适配器：`generic`。**
 
 ## 术语
 

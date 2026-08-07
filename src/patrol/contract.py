@@ -41,19 +41,14 @@ def load_project_contract(project_root: Path | str) -> ProjectContract:
     root = Path(project_root).expanduser().resolve()
     path = root / "patrol.project.yaml"
     if not path.exists():
-        legacy = root / "aea.project.yaml"
-        if legacy.exists():
-            path = legacy
-        else:
-            raise FileNotFoundError(
-                f"missing {root / 'patrol.project.yaml'}; "
-                "project must provide patrol.project.yaml "
-                "(legacy aea.project.yaml also accepted; see docs/CONTRACT.md)"
-            )
+        raise FileNotFoundError(
+            f"missing {path}; project must provide patrol.project.yaml "
+            "(see docs/CONTRACT.md)"
+        )
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
         raise ValueError(f"invalid project file: {path}")
-    version = int(raw.get("patrol_version") or raw.get("aea_version") or 1)
+    version = int(raw.get("patrol_version") or 1)
     if version != 1:
         raise ValueError(f"unsupported patrol_version={version} in {path}")
     name = str(raw.get("name") or root.name)

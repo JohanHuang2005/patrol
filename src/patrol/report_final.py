@@ -156,7 +156,7 @@ def _maybe_write_canvas(store: SessionStore, goal: str, status: str, n_events: i
     goal_lit = json.dumps(goal[:120], ensure_ascii=False)
     body = f'''import {{ H1, Stack, Stat, Grid, Text, Table }} from "cursor/canvas";
 
-export default function AeaSessionReport() {{
+export default function PatrolSessionReport() {{
   return (
     <Stack gap={{16}} style={{{{ padding: 24 }}}}>
       <H1>patrol Session Report</H1>

@@ -22,8 +22,7 @@ def forbidden_write_prefixes() -> list[str]:
     """Absolute path prefixes that must never be written.
 
     Configured via ``PATROL_FORBIDDEN_WRITE_PREFIXES`` (comma-separated).
-    Empty by default (no lab-specific hardcoding). Legacy ``AEA_FORBIDDEN_WRITE_PREFIXES``
-    is honored through ``env_get``.
+    Empty by default (no lab-specific hardcoding).
     """
     raw = env_get("PATROL_FORBIDDEN_WRITE_PREFIXES", "") or ""
     out: list[str] = []
@@ -51,11 +50,6 @@ def is_forbidden_write_path(abs_path: Path | str) -> bool:
         if norm == prefix or norm.startswith(prefix + "/"):
             return True
     return False
-
-
-# Back-compat alias used by older tests / call sites.
-def is_forbidden_mentor_path(abs_path: Path | str) -> bool:
-    return is_forbidden_write_path(abs_path)
 
 
 def assert_writable_path(abs_path: Path | str, boundary: Path | str | None) -> str | None:

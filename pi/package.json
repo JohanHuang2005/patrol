@@ -1,8 +1,8 @@
 {
-  "name": "auto-experiment-agentic-pi",
+  "name": "patrol-pi",
   "version": "1.0.0",
   "private": true,
-  "description": "Local Pi coding-agent install for auto-experiment-agentic",
+  "description": "Local Pi coding-agent install for patrol",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -16,7 +16,7 @@
   "keywords": [
     "pi",
     "coding-agent",
-    "auto-experiment"
+    "patrol"
   ],
   "license": "MIT",
   "dependencies": {

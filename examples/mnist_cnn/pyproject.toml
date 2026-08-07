@@ -1,7 +1,7 @@
 [project]
 name = "patrol-mnist-cnn"
 version = "0.1.0"
-description = "Classic MNIST CNN experiment for testing auto-experiment-agentic"
+description = "Classic MNIST CNN experiment for testing patrol"
 requires-python = ">=3.10"
 dependencies = [
   # Pin to match local driver (535 / CUDA 12.2). Newer cu130 wheels won't init GPU here.

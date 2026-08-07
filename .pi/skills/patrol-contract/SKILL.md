@@ -38,4 +38,4 @@ Exploration may only change approved whitelist keys in `overrides.txt` / Hydra o
 
 ## Removed / do not use
 
-- `aea_launch_dry`, `patrol tick --campaign`, `/autoresearch` campaign paths, hand-edited `campaigns/*.yaml` for patrol sessions.
+- `patrol tick --campaign`, `/autoresearch` campaign paths, hand-edited `campaigns/*.yaml` for patrol sessions.
