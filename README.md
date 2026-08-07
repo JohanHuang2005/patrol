@@ -17,8 +17,14 @@
 
 ## 安装
 
+本机仓库根建议为 `~/projects/patrol`。
+
 ```bash
+cd ~/projects/patrol
 python3 -m pip install -e ".[dev]"
+# 外层 Cursor/Codex skill（聊天入口）
+ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.cursor/skills/patrol-caller
+ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.codex/skills/patrol-caller
 # 可选：内层 Pi 巡逻（Node ≥ 22）
 cd pi && npm install && cd ..
 cp .pi/agent/models.example.json .pi/agent/models.json   # 按需改

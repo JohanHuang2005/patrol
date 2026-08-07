@@ -96,13 +96,16 @@ Human（自然语言）
 
 Debug：`records_mode=debug` 或 `PATROL_RECORDS_MODE=debug` 时额外有 `debug/`。
 
-## 安装到用户级 skill（可选）
+## 安装到用户级 skill
 
-复制或软链本目录到：
+将本目录软链到用户 skills（本机已推荐）：
 
-- `~/.cursor/skills/patrol-caller/`
-- `~/.codex/skills/patrol-caller/`
+```bash
+ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.cursor/skills/patrol-caller
+ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.codex/skills/patrol-caller
+```
 
+本机仓库根：`~/projects/patrol`（旧路径 `~/projects/auto-experiment-agentic` 若存在应为指向本目录的软链）。  
 源文件以仓库内 `.cursor/skills/patrol-caller/` 为准。
 
 ## 不做的事
