@@ -62,7 +62,12 @@ def max_queue_depth_for_gpus(
             return max(1, int(cap))
         except (TypeError, ValueError):
             pass
-    slots = len(resolve_gpu_allowlist(gpus, hardware=hw)) or 1
+    # Explicit GPU list → plan capacity from that count (do not depend on live
+    # nvidia-smi / other-user filtering; those only matter at launch time).
+    if gpus:
+        slots = len(gpus)
+    else:
+        slots = len(resolve_gpu_allowlist(gpus, hardware=hw)) or 1
     return max(2, slots * 2)
 
 

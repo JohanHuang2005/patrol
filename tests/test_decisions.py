@@ -168,5 +168,7 @@ def test_enqueue_queue_backpressure(tmp_path: Path, monkeypatch):
 
 def test_max_queue_depth_scales_with_gpus(monkeypatch):
     monkeypatch.delenv("PATROL_MAX_QUEUE_DEPTH", raising=False)
+    # Explicit allowlist must not depend on live nvidia-smi (CI has none).
+    monkeypatch.setattr("patrol.decisions.resolve_gpu_allowlist", lambda *a, **k: [])
     assert max_queue_depth_for_gpus([0, 1]) == 4
     assert max_queue_depth_for_gpus([]) >= 2
