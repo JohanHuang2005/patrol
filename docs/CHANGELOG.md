@@ -1,51 +1,27 @@
 # Changelog
 
-## 1.6.1 — 2026-08-07
-
-Fix CI: `max_queue_depth_for_gpus` scales from the explicit GPU list so runners
-without `nvidia-smi` pass unit tests. Matrix `fail-fast: false`.
-
-Git tag: `v1.6.1`
-
 ## 1.6.0 — 2026-08-07 (v1 final)
 
-Open-source **patrol** release: rename from AEA, drop legacy compat, CRUP upload
-skill helpers, chat-first caller docs, CI and community docs under `docs/`.
+Open-source **patrol** release (final of the v1 line).
+
+- Product rename to **patrol** (package, CLI, skills, Pi tools, GitHub repo)
+- Project contract: `patrol.project.yaml` + `PATROL_*` only
+- Upload CRUP (`mode=resumable`) with helpers under `src/patrol/skills/upload/`
+- Chat-first UX via `.cursor/skills/patrol-caller`; local clone `~/projects/patrol`
+- Configurable write deny-list: `PATROL_FORBIDDEN_WRITE_PREFIXES`
+- CI (pytest 3.10/3.12); queue-depth unit test works without `nvidia-smi`
+- Community docs under `docs/`
 
 Git tag: `v1.6`
 
-## 1.5.0 — 2026-08-06
+### Earlier v1 milestones
 
-Lock post-approve human contract; adaptive GPU packing via `patrol_update_hardware`.
-
-Git tag: `v1.5` (`5895101`)
-
-## 1.4.0 — 2026-08-04
-
-Records SSOT (`session` / `runtime` / `journal`); outer caller skill; skill-owned defaults.
-
-Git tag: `v1.4` (`b645b05`)
-
-## 1.3.0 — 2026-08-03
-
-GPU ownership boundary; Beijing-time records; explore guards; lean audit trail.
-
-Git tag: `v1.3` (`d49b3a3`)
-
-## 1.2.0 — 2026-07-30
-
-Guardrails, long-run budgets, and architecture/deploy docs.
-
-Git tag: `v1.2` (`7f27aef`)
-
-## 1.1.0 — 2026-07-28
-
-Drop legacy campaign CLI path; NL plan + skills-only layout.
-
-Git tag: `v1.1` (`78eed9c`)
-
-## 1.0.0 — 2026-07-27
-
-NL session platform with pluggable skills (experiment / upload).
-
-Git tag: `v1.0` (`cabcfc4`)
+| Tag | Theme |
+|-----|--------|
+| v1.0 | NL session + pluggable skills |
+| v1.1 | Skills-only (drop campaign CLI) |
+| v1.2 | Guardrails and budgets |
+| v1.3 | GPU ownership / explore guards |
+| v1.4 | Records SSOT + caller skill |
+| v1.5 | Human contract + GPU packing |
+| **v1.6** | **This release** |
