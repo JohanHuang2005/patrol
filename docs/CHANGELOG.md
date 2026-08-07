@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1 — 2026-08-07
+
+Fix CI: `max_queue_depth_for_gpus` scales from the explicit GPU list so runners
+without `nvidia-smi` pass unit tests. Matrix `fail-fast: false`.
+
+Git tag: `v1.6.1`
+
 ## 1.6.0 — 2026-08-07 (v1 final)
 
 Open-source **patrol** release: rename from AEA, drop legacy compat, CRUP upload
