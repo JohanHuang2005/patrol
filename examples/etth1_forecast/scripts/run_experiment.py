@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ETTh1 long-horizon forecasting — AEA CONTRACT.
+"""ETTh1 long-horizon forecasting — patrol CONTRACT.
 
 Classic Informer/Autoformer setting: ETTh1 hourly multivariate forecast.
 Baseline model: PatchTST-style patching + Transformer encoder (Zhou et al. / Nie et al.).

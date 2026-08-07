@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pendulum-v1 world-model RL — AEA CONTRACT.
+"""Pendulum-v1 world-model RL — patrol CONTRACT.
 
 Classic MBRL setting (PETS / MBPO lineage on Gym Pendulum):
   - ensemble probabilistic dynamics
@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 
 # Allow offline reuse of a preinstalled gymnasium (optional).
-# export AEA_GYMNASIUM_SITE=/path/to/.venv/lib/python3.12/site-packages
-_extra_env = __import__("os").environ.get("AEA_GYMNASIUM_SITE", "").strip()
+# export PATROL_GYMNASIUM_SITE=/path/to/.venv/lib/python3.12/site-packages
+_extra_env = __import__("os").environ.get("PATROL_GYMNASIUM_SITE", "").strip()
 if _extra_env:
     _extra = Path(_extra_env)
     if _extra.is_dir() and str(_extra) not in sys.path:

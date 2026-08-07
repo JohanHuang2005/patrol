@@ -1,7 +1,7 @@
 [project]
-name = "aea-etth1-forecast"
+name = "patrol-etth1-forecast"
 version = "0.1.0"
-description = "ETTh1 long-horizon forecasting (Informer/PatchTST-style) for AEA"
+description = "ETTh1 long-horizon forecasting (Informer/PatchTST-style) for patrol"
 requires-python = ">=3.10"
 dependencies = [
   "torch==2.10.0",

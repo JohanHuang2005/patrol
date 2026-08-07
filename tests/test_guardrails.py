@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from aea.guardrails import (
+from patrol.guardrails import (
     apply_whitelist_expansion,
     apply_whitelist_expansion_to_plan,
     filter_whitelist_overrides,
     get_project_boundary,
     validate_overrides,
 )
-from aea.session import Plan, SessionMeta, SessionStore, SkillRef
+from patrol.session import Plan, SessionMeta, SessionStore, SkillRef
 
 
 def test_apply_whitelist_expansion_subset():
@@ -29,7 +29,7 @@ def test_apply_whitelist_expansion_rejects_outside():
 def test_get_project_boundary(tmp_path: Path):
     root = tmp_path
     (root / "scripts").mkdir()
-    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
     (root / ".pi").mkdir()
     proj = root / "examples" / "toy"
     proj.mkdir(parents=True)

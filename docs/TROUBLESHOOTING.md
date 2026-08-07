@@ -2,20 +2,20 @@
 
 ## Run stuck at `await_gpu`
 
-**Symptom**: `aea supervise report` / ops digest shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU` / `no packable GPU in allowlist`.
+**Symptom**: `patrol supervise report` / ops digest shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU` / `no packable GPU in allowlist`.
 
 **Causes**:
 - All GPUs busy or fail free-mem / `max_jobs_per_gpu` packing (default first wave: one job per card).
-- Cards listed under `excluded_other_user` (other Linux users' compute apps) — AEA will never launch there.
+- Cards listed under `excluded_other_user` (other Linux users' compute apps) — patrol will never launch there.
 - Empty `gpus` allowlist scans usable cards for **this user**; none pass packing checks.
 
 **Actions**:
 1. Check `gpu_table` / `packable_gpus` / `excluded_other_user` in report / briefing ops digest（`runtime.json` 为热状态 SSOT；`status.md` 不再落盘）。
-2. Prefer editing skill defaults (`src/aea/skills/experiment/defaults.py` → `DEFAULT_HARDWARE`)
-   or runtime packing via `aea update-hardware` / patrol `aea_update_hardware` (does **not** touch whitelist):
+2. Prefer editing skill defaults (`src/patrol/skills/experiment/defaults.py` → `DEFAULT_HARDWARE`)
+   or runtime packing via `patrol update-hardware` / patrol `patrol_update_hardware` (does **not** touch whitelist):
    - `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu`
-   - optional env: `AEA_GPU_IDLE_MEM_MB` / `AEA_GPU_IDLE_UTIL` / `AEA_GPU_IDLE_MIN_FREE_MB`
-   - `AEA_GPU_OWNER_USER` if login detection is wrong
+   - optional env: `PATROL_GPU_IDLE_MEM_MB` / `PATROL_GPU_IDLE_UTIL` / `PATROL_GPU_IDLE_MIN_FREE_MB`
+   - `PATROL_GPU_OWNER_USER` if login detection is wrong
 3. Prefer subset: NL `gpu 0` before approve (still excluded if other user occupies it).
 4. Dry run: NL `干跑` / `dry_launch true` — no real GPU needed.
 
@@ -24,13 +24,13 @@
 **Symptom**: Many `queued` runs with `await_gpu`, Pi keeps enqueueing, configs feel outdated vs latest `done` runs.
 
 **Design**:
-- Queue depth from skill `hardware.max_queue_depth` (or `max(2, 2×GPU)`); optional `AEA_MAX_QUEUE_DEPTH` env override. When full, `aea_enqueue` returns skip reason `queue_backpressure`.
+- Queue depth from skill `hardware.max_queue_depth` (or `max(2, 2×GPU)`); optional `PATROL_MAX_QUEUE_DEPTH` env override. When full, `patrol_enqueue` returns skip reason `queue_backpressure`.
 - New enqueue from the same parent **replaces** its pending queued siblings (status `skipped`, reason `superseded_by_new_enqueue_from:…`). Latest Pi hypothesis wins; already-running children are untouched.
 
 **Actions**:
 1. Check ops digest: `queue_len`, `queue_capacity`, `enqueue_backpressure`.
 2. If backpressure, wait for tick to launch or runs to finish before more enqueue.
-3. Tune `AEA_MAX_QUEUE_DEPTH` if you want more parallel pending configs per GPU slot.
+3. Tune `PATROL_MAX_QUEUE_DEPTH` if you want more parallel pending configs per GPU slot.
 
 ## File name too long (run_dir / variant chain)
 
@@ -38,7 +38,7 @@
 
 **Cause**: Old explore logic appended `_e{timestamp}` to the parent `variant` each enqueue, so `run_dir` grew without bound.
 
-**Fix (v0.2+)**: `src/aea/naming.py` — each explore gets a **short hash variant** (`x` + 8 hex from overrides), never chains parent names; `run_dir` basename capped (~180 chars).
+**Fix (v0.2+)**: `src/patrol/naming.py` — each explore gets a **short hash variant** (`x` + 8 hex from overrides), never chains parent names; `run_dir` basename capped (~180 chars).
 
 **Actions**:
 1. Pull latest code before resuming long campaigns.
@@ -62,11 +62,11 @@
 **Symptom**: `journal.jsonl` 中 `lifecycle`/`think` 含 `pi_timeout`；`patrol.log`（normal 根目录或 `debug/patrol.log`）不完整。
 
 **Actions**:
-1. Increase `AEA_PI_TIMEOUT_SEC` (default 600).
-2. Run tick without Pi: `aea run tick --session <id>` (no `--pi`). 外层日常请用 `supervise report`，勿轮询 `tick --pi`。
+1. Increase `PATROL_PI_TIMEOUT_SEC` (default 600).
+2. Run tick without Pi: `patrol run tick --session <id>` (no `--pi`). 外层日常请用 `supervise report`，勿轮询 `tick --pi`。
 3. Check `scripts/pi.sh` and local LLM reachability.
 
-## `aea enqueue` rejected
+## `patrol enqueue` rejected
 
 **Symptom**: CLI returns `ok: false`, hint `check journal.jsonl trial events`.
 
@@ -79,7 +79,7 @@
 - `queue_backpressure:…` — too many pending queued launches.
 
 **Actions**:
-1. Read `journal.jsonl` for exact `trial` reason（或 `aea supervise report` 的 Trials 段）。
+1. Read `journal.jsonl` for exact `trial` reason（或 `patrol supervise report` 的 Trials 段）。
 2. If `direction_exhausted`, enqueue a **different key set** (see ops digest `direction_exhausted` / briefing 换方向).
 3. Check briefing `explore_history`: avoid repeating overrides that already `failed` / `worse`; fork from `global_best`.
 4. Missing knob after approve: stay within approved whitelist, or start a **new session** and re-approve (do **not** `plan revise` to expand mid-run).
@@ -91,24 +91,24 @@
 
 **Actions**:
 ```bash
-aea records cleanup                 # dry-run
-aea records cleanup --apply         # 删除过期/失败/dry session；裁剪日志
+patrol records cleanup                 # dry-run
+patrol records cleanup --apply         # 删除过期/失败/dry session；裁剪日志
 ```
-默认不碰 `running` session。新 session 普通模式只写 `session.json` / `runtime.json` / `journal.jsonl`（+ 按需 `report.md`）；创建时设 `AEA_RECORDS_MODE=debug` 或 `--records-mode debug` 才写 `debug/`。  
+默认不碰 `running` session。新 session 普通模式只写 `session.json` / `runtime.json` / `journal.jsonl`（+ 按需 `report.md`）；创建时设 `PATROL_RECORDS_MODE=debug` 或 `--records-mode debug` 才写 `debug/`。  
 **无旧布局读兼容**；历史 `plan.json`/`events.jsonl` session 可整删。
 
 ## Token usage summary missing
 
 **Expected**: 仅 **debug** session 在 `debug/token_usage_summary.json` 落盘；normal 模式不写 token 明细。
 
-**Backfill (debug)**: `aea token sync --session <id>`.
+**Backfill (debug)**: `patrol token sync --session <id>`.
 
 ## Resume after stop
 
 ```bash
-aea run stop --session <id>          # 或 aea supervise stop
-aea run resume --session <id>          # background daemon
-aea run resume --session <id> --foreground --no-pi
+patrol run stop --session <id>          # 或 patrol supervise stop
+patrol run resume --session <id>          # background daemon
+patrol run resume --session <id> --foreground --no-pi
 ```
 
 Refuses `drafting` sessions. Clears `STOP` flag; restarts daemon if not already running.
@@ -116,7 +116,7 @@ Refuses `drafting` sessions. Clears `STOP` flag; restarts daemon if not already 
 ## Attach existing run
 
 ```bash
-aea attach --session <id> --run-dir /path/to/examples/foo/runs/my_run --gpu 0
+patrol attach --session <id> --run-dir /path/to/examples/foo/runs/my_run --gpu 0
 ```
 
 Then enqueue explore from attach run (requires `seed_queue` or prior launch block on parent).
@@ -124,14 +124,14 @@ Then enqueue explore from attach run (requires `seed_queue` or prior launch bloc
 ## Plan approve fails
 
 - `project_root` missing — include `examples/<name>` in NL.
-- Empty whitelist — check `aea.project.yaml` and NL knob mentions.
+- Empty whitelist — check `patrol.project.yaml` and NL knob mentions.
 
 ## Tests / smoke
 
 ```bash
 python3 -m pip install -e ".[dev]"
 pytest -q
-./scripts/aea.sh supervise start --text "监督 examples/toy_project，干跑，提高 score" --skill experiment
+./scripts/patrol.sh supervise start --text "监督 examples/toy_project，干跑，提高 score" --skill experiment
 # 或底层：
-./scripts/aea.sh plan start --text "监督 examples/toy_project，干跑，提高 score" --skill experiment
+./scripts/patrol.sh plan start --text "监督 examples/toy_project，干跑，提高 score" --skill experiment
 ```

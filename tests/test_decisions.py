@@ -5,11 +5,11 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from aea.campaign import CampaignSpec, ExploreConfig, LaunchBlock, Objective
-from aea.decisions import enqueue_from_pi, max_queue_depth_for_gpus, queue_allows_enqueue
-from aea.queue import pending_queue_count
-from aea.guardrails import filter_whitelist_overrides, validate_overrides
-from aea.state import CampaignState, RunRecord
+from patrol.campaign import CampaignSpec, ExploreConfig, LaunchBlock, Objective
+from patrol.decisions import enqueue_from_pi, max_queue_depth_for_gpus, queue_allows_enqueue
+from patrol.queue import pending_queue_count
+from patrol.guardrails import filter_whitelist_overrides, validate_overrides
+from patrol.state import CampaignState, RunRecord
 
 
 def _minimal_spec() -> CampaignSpec:
@@ -130,7 +130,7 @@ def test_enqueue_supersedes_pending_sibling(tmp_path: Path):
 
 
 def test_enqueue_queue_backpressure(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("AEA_MAX_QUEUE_DEPTH", "1")
+    monkeypatch.setenv("PATROL_MAX_QUEUE_DEPTH", "1")
     spec = _minimal_spec()
     state = CampaignState(name="t", started_at=time.time())
     block = LaunchBlock(slug="b", variant="d", seed=0)
@@ -167,6 +167,6 @@ def test_enqueue_queue_backpressure(tmp_path: Path, monkeypatch):
 
 
 def test_max_queue_depth_scales_with_gpus(monkeypatch):
-    monkeypatch.delenv("AEA_MAX_QUEUE_DEPTH", raising=False)
+    monkeypatch.delenv("PATROL_MAX_QUEUE_DEPTH", raising=False)
     assert max_queue_depth_for_gpus([0, 1]) == 4
     assert max_queue_depth_for_gpus([]) >= 2

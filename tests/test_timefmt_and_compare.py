@@ -5,10 +5,10 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from aea.campaign import Objective
-from aea.run_compare import build_run_comparison, render_comparison_markdown
-from aea.state import CampaignState, MetricSnapshot, RunRecord
-from aea.timefmt import format_cst, format_iso_cst
+from patrol.campaign import Objective
+from patrol.run_compare import build_run_comparison, render_comparison_markdown
+from patrol.state import CampaignState, MetricSnapshot, RunRecord
+from patrol.timefmt import format_cst, format_iso_cst
 
 
 def test_format_cst_contains_timezone_label():

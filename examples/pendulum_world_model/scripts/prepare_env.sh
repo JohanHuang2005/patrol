@@ -5,9 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
-AEA_ROOT="$(cd "$ROOT/../.." && pwd)"
-CIFAR_VENV="$AEA_ROOT/examples/cifar100_resnet/.venv"
-GTT_SITE="${AEA_GYMNASIUM_SITE:-}"
+PATROL_ROOT="$(cd "$ROOT/../.." && pwd)"
+CIFAR_VENV="$PATROL_ROOT/examples/cifar100_resnet/.venv"
+GTT_SITE="${PATROL_GYMNASIUM_SITE:-}"
 if [[ -z "$GTT_SITE" && -n "${GTT_WORKSPACE:-}" ]]; then
   GTT_SITE="$GTT_WORKSPACE/.venv/lib/python3.12/site-packages"
 fi
@@ -33,7 +33,7 @@ else
   uv sync
 fi
 
-# Persist PYTHONPATH for uv run / launch: write env file consumed by aea.project if needed
+# Persist PYTHONPATH for uv run / launch: write env file consumed by patrol.project if needed
 # Launch already uses `uv run --project .`; with symlinked venv, inject via .venv check below.
 SITE_HOOK="$ROOT/.pth_hooks"
 mkdir -p "$SITE_HOOK"

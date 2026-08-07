@@ -1,12 +1,23 @@
 [project]
-name = "aea"
-description = "Periodic agent sessions with pluggable skills (experiment, upload, …)"
+name = "patrol"
+description = "Periodic supervised sessions with pluggable skills (experiment, upload, …)"
 version = "0.2.0"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "AEA contributors" }]
-keywords = ["agent", "experiments", "automation", "skills", "pi"]
+authors = [{ name = "patrol contributors" }]
+keywords = ["agent", "patrol", "experiments", "skills", "pi", "supervision"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX",
+]
 dependencies = [
   "pyyaml>=6.0",
 ]
@@ -15,11 +26,12 @@ dependencies = [
 dev = ["pytest>=7.0"]
 
 [project.scripts]
-aea = "aea.cli:main"
+patrol = "patrol.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/JohanHuang2005/auto_experiment"
+Homepage = "https://github.com/JohanHuang2005/patrol"
 Documentation = "docs/DEPLOY.md"
+Repository = "https://github.com/JohanHuang2005/patrol"
 
 [build-system]
 requires = ["setuptools>=68", "wheel"]

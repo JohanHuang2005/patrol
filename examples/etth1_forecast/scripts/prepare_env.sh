@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
-AEA_ROOT="$(cd "$ROOT/../.." && pwd)"
-CIFAR_VENV="$AEA_ROOT/examples/cifar100_resnet/.venv"
+PATROL_ROOT="$(cd "$ROOT/../.." && pwd)"
+CIFAR_VENV="$PATROL_ROOT/examples/cifar100_resnet/.venv"
 
 # Prefer direct / mirror; ignore broken local proxy
 CURL_PROXY_ARGS=()

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Launch project-local Pi (fused with pi-autoresearch + AEA lab backend).
-# This is the primary entrypoint for the lab. AEA Python remains the backend
-# behind aea_* tools and ./scripts/aea.sh.
+# Launch project-local Pi (fused with pi-autoresearch + patrol lab backend).
+# This is the primary entrypoint for the lab. patrol Python remains the backend
+# behind patrol_* tools and ./scripts/patrol.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

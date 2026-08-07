@@ -6,21 +6,21 @@ from pathlib import Path
 
 import yaml
 
-from aea.events import iter_journal
-from aea.hardware_update import update_hardware
-from aea.plan import plan_approve, plan_start
+from patrol.events import iter_journal
+from patrol.hardware_update import update_hardware
+from patrol.plan import plan_approve, plan_start
 
 
 def _setup_toy(root: Path) -> None:
     (root / "scripts").mkdir()
-    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
     (root / ".pi").mkdir()
     proj = root / "examples" / "toy_project"
     proj.mkdir(parents=True)
-    (proj / "aea.project.yaml").write_text(
+    (proj / "patrol.project.yaml").write_text(
         yaml.safe_dump(
             {
-                "aea_version": 1,
+                "patrol_version": 1,
                 "name": "toy",
                 "primary_metric": "score",
                 "whitelist": ["lr", "width", "steps"],

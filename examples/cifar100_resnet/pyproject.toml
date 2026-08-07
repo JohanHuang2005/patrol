@@ -1,7 +1,7 @@
 [project]
-name = "aea-cifar100-resnet"
+name = "patrol-cifar100-resnet"
 version = "0.1.0"
-description = "CIFAR-100 WideResNet / ResNet long training for AEA supervision"
+description = "CIFAR-100 WideResNet / ResNet long training for patrol supervision"
 requires-python = ">=3.10"
 dependencies = [
   "torch==2.10.0",

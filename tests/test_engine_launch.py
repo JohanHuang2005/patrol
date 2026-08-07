@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from aea.engine import Engine
+from patrol.engine import Engine
 
 
 def _write_toy_project(root: Path) -> Path:
@@ -17,10 +17,10 @@ def _write_toy_project(root: Path) -> Path:
         "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
         encoding="utf-8",
     )
-    (proj / "aea.project.yaml").write_text(
+    (proj / "patrol.project.yaml").write_text(
         yaml.safe_dump(
             {
-                "aea_version": 1,
+                "patrol_version": 1,
                 "name": "toy",
                 "primary_metric": "score",
                 "higher_is_better": True,
@@ -76,18 +76,18 @@ def _campaign_yaml(tmp_path: Path, proj: Path, records_dir: Path) -> Path:
 
 
 def test_engine_tick_dry_launch(tmp_path: Path, monkeypatch):
-    aea_root = tmp_path / "aea"
-    aea_root.mkdir()
-    proj = _write_toy_project(aea_root)
-    records = aea_root / "records" / "sess1"
-    cy = _campaign_yaml(aea_root, proj, records)
+    patrol_root = tmp_path / "patrol"
+    patrol_root.mkdir()
+    proj = _write_toy_project(patrol_root)
+    records = patrol_root / "records" / "sess1"
+    cy = _campaign_yaml(patrol_root, proj, records)
 
-    from aea.campaign import load_campaign
+    from patrol.campaign import load_campaign
 
-    monkeypatch.setattr("aea.engine.pick_launch_gpu", lambda *a, **k: 0)
+    monkeypatch.setattr("patrol.engine.pick_launch_gpu", lambda *a, **k: 0)
 
     spec = load_campaign(cy)
-    engine = Engine(spec, aea_root)
+    engine = Engine(spec, patrol_root)
     status_path = engine.tick(dry_launch=True)
     assert status_path.exists()
 
@@ -104,7 +104,7 @@ def test_engine_tick_dry_launch(tmp_path: Path, monkeypatch):
 def test_load_campaign_rejects_gtt(tmp_path: Path):
     path = tmp_path / "bad.yaml"
     path.write_text("name: x\nadapter: gtt\n", encoding="utf-8")
-    from aea.campaign import load_campaign
+    from patrol.campaign import load_campaign
     import pytest
 
     with pytest.raises(ValueError, match="unsupported adapter"):

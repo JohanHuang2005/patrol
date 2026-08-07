@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CIFAR-100 long training (WideResNet / ResNet) — AEA CONTRACT.
+"""CIFAR-100 long training (WideResNet / ResNet) — patrol CONTRACT.
 
 Classic setting (Zagoruyko & Komodakis style): WRN-28-10, 200 epochs, SGD+cosine.
 Multi-hour GPU training; designed so agent supervision is meaningful.

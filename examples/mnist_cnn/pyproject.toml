@@ -1,5 +1,5 @@
 [project]
-name = "aea-mnist-cnn"
+name = "patrol-mnist-cnn"
 version = "0.1.0"
 description = "Classic MNIST CNN experiment for testing auto-experiment-agentic"
 requires-python = ">=3.10"

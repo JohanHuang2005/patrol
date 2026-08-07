@@ -1,0 +1,46 @@
+patrol_version: 1
+name: mnist-cnn
+runs_root: runs
+primary_metric: val_acc
+higher_is_better: true
+whitelist:
+  - lr
+  - batch_size
+  - hidden
+  - epochs
+  - dropout
+  - weight_decay
+  - channels
+  - kernel_size
+  - optimizer
+  - momentum
+  - label_smoothing
+  - aug
+  - scheduler
+  - step_size
+  - gamma
+  - grad_clip
+launch:
+  command:
+    - uv
+    - run
+    - --project
+    - .
+    - python
+    - scripts/run_experiment.py
+    - --out
+    - "{run_dir}"
+    - --overrides
+    - "{overrides_file}"
+    - --seed
+    - "{seed}"
+    - --gpu
+    - "{gpu}"
+  env:
+    PYTHONUNBUFFERED: "1"
+done_markers:
+  - "EXIT_CODE=0"
+fail_markers:
+  - "Traceback (most recent call last)"
+  - "CUDA out of memory"
+  - "EXIT_CODE="

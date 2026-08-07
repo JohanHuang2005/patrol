@@ -6,57 +6,65 @@
 python3 -m pip install -e .
 python3 -m pip install -e ".[dev]"   # optional tests
 pytest -q
+
+# Optional Pi local config (gitignored — copy examples first)
+cp .pi/agent/models.example.json .pi/agent/models.json
+cp .pi/agent/trust.example.json .pi/agent/trust.json
+# edit models.json baseUrl / trust.json keys to your machine
 ```
+
+Primary UX is chat → `patrol-caller` skill → plan review → daemon (see README).
+`scripts/` only contains `patrol.sh` and `pi.sh`.
 
 ## 术语
 
 - **监督任务** = 一个 session（`records/<session_id>/`）
 - **session.json `spec`** = 批准后冻结的可执行契约（Engine 内存消费；普通模式不落盘 campaign yaml）
-- **外层三意图** = `start` / `report` / `stop`（见 `.cursor/skills/aea-caller`）
+- **外层三意图** = `start` / `report` / `stop`（见 `.cursor/skills/patrol-caller`）
 
 ## Flow（推荐：外层 Caller）
 
-人 → Cursor/Codex/Claude（加载 `aea-caller`）→ AEA：
+人 → Cursor/Codex/Claude（加载 `patrol-caller`）→ patrol：
 
 ```bash
-./scripts/aea.sh supervise start --text "监督 examples/toy_project，干跑，提高 score"
+./scripts/patrol.sh supervise start --text "监督 examples/toy_project，干跑，提高 score"
 # 展示 review_required 后人确认，再：
-./scripts/aea.sh supervise start --text "…" --approve --daemon
-./scripts/aea.sh supervise report --session <id>   # 或设 AEA_ACTIVE_SESSION
-./scripts/aea.sh supervise stop --session <id>
+./scripts/patrol.sh supervise start --text "…" --approve --daemon
+./scripts/patrol.sh supervise report --session <id>   # 或设 PATROL_ACTIVE_SESSION
+./scripts/patrol.sh supervise stop --session <id>
 ```
 
 ### 内层 Pi（patrol / 值班）
 
 ```bash
 ./scripts/pi.sh
-# Drafting：aea_plan_* ；Patrol：aea_enqueue · aea_update_hardware · aea_report · aea_plan_get
-# 文档：.pi/skills/aea-ops/SKILL.md
+# Drafting：patrol_plan_* ；Patrol：patrol_enqueue · patrol_update_hardware · patrol_report · patrol_plan_get
+# 文档：.pi/skills/patrol-ops/SKILL.md
 ```
 
 ### CLI（调试 / 自动化）
 
 ```bash
-./scripts/aea.sh plan start --text "监督 examples/toy_project，干跑，提高 score"
-./scripts/aea.sh plan approve --session <id>
-./scripts/aea.sh run start --session <id>              # 后台 daemon，默认带 Pi patrol
-./scripts/aea.sh run start --session <id> --foreground --no-pi
-./scripts/aea.sh run tick --session <id>                 # 单次 tick（外层勿轮询 --pi）
-./scripts/aea.sh run stop --session <id>
-./scripts/aea.sh run resume --session <id>             # 恢复中断的 daemon
-./scripts/aea.sh report --session <id>
-./scripts/aea.sh enqueue --session <id> --override key=value
-./scripts/aea.sh update-hardware --session <id> --launch-reserve-mb 768 --max-jobs-per-gpu 4
-./scripts/aea.sh attach --session <id> --run-dir <path>
-./scripts/aea.sh token sync --session <id>             # 仅 debug session 有意义
+./scripts/patrol.sh plan start --text "监督 examples/toy_project，干跑，提高 score"
+./scripts/patrol.sh plan approve --session <id>
+./scripts/patrol.sh run start --session <id>              # 后台 daemon，默认带 Pi patrol
+./scripts/patrol.sh run start --session <id> --foreground --no-pi
+./scripts/patrol.sh run tick --session <id>                 # 单次 tick（外层勿轮询 --pi）
+./scripts/patrol.sh run stop --session <id>
+./scripts/patrol.sh run resume --session <id>             # 恢复中断的 daemon
+./scripts/patrol.sh report --session <id>
+./scripts/patrol.sh enqueue --session <id> --override key=value
+./scripts/patrol.sh update-hardware --session <id> --launch-reserve-mb 768 --max-jobs-per-gpu 4
+./scripts/patrol.sh attach --session <id> --run-dir <path>
+./scripts/patrol.sh token sync --session <id>             # 仅 debug session 有意义
 ```
 
 ## GPU 策略
 
 - `gpus: []`（默认）：在**对本 Linux 用户可用**的空闲 GPU 中交叉选卡（多 session 共享池）。
 - `gpus: [0, 2]`：候选子集；若卡上有**他人** compute 进程仍会剔除并写入 notes / `excluded_other_user`。
-- 他人占用的卡永不 launch（除非 `AEA_GPU_ALLOW_OTHER_USER=1`）。
-- **显存装箱**：同 session 可按 `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu` 共卡；默认 `max_jobs_per_gpu=1`（首轮保守），巡逻用 `aea update-hardware` 按实测显存调高。
+- 他人占用的卡永不 launch（除非 `PATROL_GPU_ALLOW_OTHER_USER=1`）。
+- **显存装箱**：同 session 可按 `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu` 共卡；默认 `max_jobs_per_gpu=1`（首轮保守），巡逻用 `patrol update-hardware` 按实测显存调高。
 - **干跑**：NL 含 `干跑` / `dry_launch true` / `dry run` → 不占 GPU。
 
 ## 默认预算（约 4 天长跑）
@@ -74,31 +82,31 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 
 ### GPU / 空闲判定（优先改 skill）
 
-**默认策略在 experiment skill**（`src/aea/skills/experiment/defaults.py` 的 `DEFAULT_HARDWARE`），
+**默认策略在 experiment skill**（`src/patrol/skills/experiment/defaults.py` 的 `DEFAULT_HARDWARE`），
 会写入 `session.json` 的 `draft_spec` / 批准后 `spec` 的 `hardware` 字段。换机器请 fork/改 skill，不要改 agent 源码。
 
 下列环境变量为**可选运维覆盖**（设置后优先于 skill 值）：
 
 | 变量 | 含义 |
 |------|------|
-| `AEA_GPU_IDLE_MEM_MB` | 无进程时 used mem 上限 |
-| `AEA_GPU_IDLE_UTIL` | util% 上限（且需满足 min free） |
-| `AEA_GPU_IDLE_MIN_FREE_MB` | util 低时的最小空闲显存 |
-| `AEA_GPU_OWNER_USER` | 「本人」用户名，用于剔除他人进程占用的卡 |
-| `AEA_GPU_ALLOW_OTHER_USER` | `1` 时不因他人进程剔除卡（不推荐） |
-| `AEA_MAX_QUEUE_DEPTH` | 排队深度上限，超出则 enqueue 背压 |
-| `AEA_RECORDS_MODE` | 创建 session 时钉死：`normal`（默认）或 `debug`（写 `debug/` 全量审计）；取代 `AEA_VERBOSE_RECORDS` |
-| `AEA_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
-| `AEA_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
+| `PATROL_GPU_IDLE_MEM_MB` | 无进程时 used mem 上限 |
+| `PATROL_GPU_IDLE_UTIL` | util% 上限（且需满足 min free） |
+| `PATROL_GPU_IDLE_MIN_FREE_MB` | util 低时的最小空闲显存 |
+| `PATROL_GPU_OWNER_USER` | 「本人」用户名，用于剔除他人进程占用的卡 |
+| `PATROL_GPU_ALLOW_OTHER_USER` | `1` 时不因他人进程剔除卡（不推荐） |
+| `PATROL_MAX_QUEUE_DEPTH` | 排队深度上限，超出则 enqueue 背压 |
+| `PATROL_RECORDS_MODE` | 创建 session 时钉死：`normal`（默认）或 `debug`（写 `debug/` 全量审计）；取代 `PATROL_VERBOSE_RECORDS` |
+| `PATROL_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
+| `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
 
 ## Records 清理
 
 ```bash
-./scripts/aea.sh records cleanup                 # dry-run 预览
-./scripts/aea.sh records cleanup --apply         # 执行删除/裁剪
-./scripts/aea.sh records cleanup --max-age-days 14 --apply
+./scripts/patrol.sh records cleanup                 # dry-run 预览
+./scripts/patrol.sh records cleanup --apply         # 执行删除/裁剪
+./scripts/patrol.sh records cleanup --max-age-days 14 --apply
 ```
 
 默认不删除 `status=running` 的 session；可裁剪过大的 `patrol.log` / `debug/patrol.log` 与旧 briefing。
@@ -108,30 +116,31 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 
 ## Patrol 边界
 
-- `AEA_PATROL=1` + `AEA_PROJECT_ROOT=<abs path>`：Pi 仅启用 `aea_*` 工具；`read` / `write` / `edit` / `bash` 均限制在项目根内（write/edit/bash 在边界内也直接拒绝，强制走 whitelist）。
-- 硬禁止写入 `/home/wangwenxuan/`（mentor GTTworkspace 只读复用）。
-- 运行期配置变更必须走 `aea_enqueue`（已批准 whitelist 内 overrides）；装箱参数走 `aea_update_hardware`。approve 后人审字段不可变，扩白名单须新 session。
+- `PATROL_MODE=1` + `PATROL_PROJECT_ROOT=<abs path>`：Pi 仅启用 `patrol_*` 工具；`read` / `write` / `edit` / `bash` 均限制在项目根内（write/edit/bash 在边界内也直接拒绝，强制走 whitelist）。
+- 可选禁止写入前缀：`PATROL_FORBIDDEN_WRITE_PREFIXES=/path/to/read_only_tree`（逗号分隔；默认空）。
+- 运行期配置变更必须走 `patrol_enqueue`（已批准 whitelist 内 overrides）；装箱参数走 `patrol_update_hardware`。approve 后人审字段不可变，扩白名单须新 session。
+- 失败恢复：launch fail → `manual`；训练终态靠新 enqueue 换配置，**不会**自动同配置重跑。
 
 ## Layout
 
 ```
-src/aea/          package (CLI, runtime, skills, guardrails)
+src/patrol/          package (CLI, runtime, skills, guardrails)
 tests/
 docs/             ARCHITECTURE, DEPLOY, CONTRACT, TROUBLESHOOTING, templates/
-examples/         sample projects with aea.project.yaml
-scripts/aea.sh    CLI（含 supervise start|report|stop）
+examples/         sample projects with patrol.project.yaml
+scripts/patrol.sh    CLI（含 supervise start|report|stop）
 scripts/pi.sh     Pi chat（内层值班）
-.cursor/skills/   aea-caller（外层三意图）
-.pi/ + pi/        Pi agent + aea-ops
+.cursor/skills/   patrol-caller（外层三意图）
+.pi/ + pi/        Pi agent + patrol-ops
 records/          监督任务运行时目录 (gitignored)；Pi 对话日志在 records/sessions/
 LICENSE           MIT
 ```
 
 ## Skills
 
-- Outer caller doc: `.cursor/skills/aea-caller/SKILL.md`
-- Inner Pi ops: `.pi/skills/aea-ops/SKILL.md`
-- Code plugins: `src/aea/skills/<name>/skill.py` + `SKILL.md`
+- Outer caller doc: `.cursor/skills/patrol-caller/SKILL.md`
+- Inner Pi ops: `.pi/skills/patrol-ops/SKILL.md`
+- Code plugins: `src/patrol/skills/<name>/skill.py` + `SKILL.md`
 
 ## 文档索引
 
@@ -141,4 +150,4 @@ LICENSE           MIT
 | [CONTRACT.md](CONTRACT.md) | 项目契约 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见问题 |
 | [templates/](templates/) | cifar / etth1 / pendulum / occupancy NL 模板 |
-| [../.cursor/skills/aea-caller/SKILL.md](../.cursor/skills/aea-caller/SKILL.md) | 外层三意图 |
+| [../.cursor/skills/patrol-caller/SKILL.md](../.cursor/skills/patrol-caller/SKILL.md) | 外层三意图 |

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from aea.defaults import DEFAULT_CAMPAIGN_BUDGETS, apply_nl_budget_hints, propose_campaign_budgets
-from aea.session import Plan, ScheduleSpec
+from patrol.defaults import DEFAULT_CAMPAIGN_BUDGETS, apply_nl_budget_hints, propose_campaign_budgets
+from patrol.session import Plan, ScheduleSpec
 
 
 def test_default_campaign_budgets_increased():

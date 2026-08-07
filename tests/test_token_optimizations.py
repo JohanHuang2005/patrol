@@ -5,27 +5,27 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from aea.briefing_digest import (
+from patrol.briefing_digest import (
     build_explore_history,
     experiment_status_digest,
     format_experiment_briefing_block,
 )
-from aea.plan import plan_get_for_cli
-from aea.runtime import build_briefing, summarize_tick_result
-from aea.session import SessionMeta, SessionStore, SkillRef
-from aea.token_usage import record_patrol_usage
-from aea.tool_summary import summarize_plan, summarize_tick
+from patrol.plan import plan_get_for_cli
+from patrol.runtime import build_briefing, summarize_tick_result
+from patrol.session import SessionMeta, SessionStore, SkillRef
+from patrol.token_usage import record_patrol_usage
+from patrol.tool_summary import summarize_plan, summarize_tick
 
 
 def _minimal_store(tmp_path: Path) -> SessionStore:
     root = tmp_path
     (root / "scripts").mkdir()
-    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
     (root / ".pi").mkdir()
     store = SessionStore.create(root, title_hint="token-opt-test")
     meta = SessionMeta(session_id=store.session_id, status="running", created_at=1.0, updated_at=1.0)
     store.save_meta(meta)
-    from aea.session import Plan
+    from patrol.session import Plan
 
     plan = Plan(
         goal="test goal",
@@ -158,7 +158,7 @@ def test_plan_get_for_cli_summary(tmp_path: Path):
 
 
 def test_ensure_token_usage_summary_without_patrol(tmp_path: Path):
-    from aea.token_usage import ensure_token_usage_summary
+    from patrol.token_usage import ensure_token_usage_summary
 
     store = SessionStore.create(tmp_path, title_hint="tok-sum", records_mode="debug")
     meta = SessionMeta(session_id=store.session_id, status="running", created_at=1.0, updated_at=1.0, records_mode="debug")
@@ -263,7 +263,7 @@ def test_explore_history_includes_config_effect_and_hypothesis(tmp_path: Path):
         }
     }
     store.state_path.write_text(json.dumps(state), encoding="utf-8")
-    from aea.events import append_journal
+    from patrol.events import append_journal
 
     append_journal(
         store.dir,
@@ -278,7 +278,7 @@ def test_explore_history_includes_config_effect_and_hypothesis(tmp_path: Path):
         },
     )
 
-    from aea.state import CampaignState
+    from patrol.state import CampaignState
 
     hist = build_explore_history(
         store,

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from aea.campaign import LaunchBlock
-from aea.naming import explore_variant, queue_run_id, run_dir_basename
+from patrol.campaign import LaunchBlock
+from patrol.naming import explore_variant, queue_run_id, run_dir_basename
 
 
 def test_explore_variant_bounded_and_stable():

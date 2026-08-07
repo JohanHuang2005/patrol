@@ -1,0 +1,43 @@
+patrol_version: 1
+name: etth1-forecast
+runs_root: runs
+primary_metric: val_mse
+higher_is_better: false
+whitelist:
+  - lr
+  - batch_size
+  - epochs
+  - weight_decay
+  - dropout
+  - d_model
+  - n_heads
+  - n_layers
+  - patch_len
+  - stride
+  - seq_len
+  - pred_len
+  - model
+  - optimizer
+  - scheduler
+  - grad_clip
+  - warmup_epochs
+launch:
+  command:
+    - .venv/bin/python
+    - scripts/run_experiment.py
+    - --out
+    - "{run_dir}"
+    - --overrides
+    - "{overrides_file}"
+    - --seed
+    - "{seed}"
+    - --gpu
+    - "{gpu}"
+  env:
+    PYTHONUNBUFFERED: "1"
+done_markers:
+  - "EXIT_CODE=0"
+fail_markers:
+  - "Traceback (most recent call last)"
+  - "CUDA out of memory"
+  - "EXIT_CODE="

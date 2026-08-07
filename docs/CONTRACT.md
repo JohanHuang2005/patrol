@@ -1,10 +1,10 @@
-# AEA Experiment Project Contract (v1)
+# patrol Experiment Project Contract (v1)
 
 任何实验项目只要满足本契约，即可被 `auto-experiment-agentic` 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**唯一支持的适配器：`generic`。**
 
 ## 术语
 
-| 用户概念 | AEA 实现 |
+| 用户概念 | patrol 实现 |
 |----------|----------|
 | 监督任务 | 一个 `session` → `records/<session_id>/` |
 | 可执行契约 | `session.json` 的 `spec`（approve 时冻结；Engine 内存构造 CampaignSpec） |
@@ -14,7 +14,7 @@
 
 ```text
 <project_root>/
-  aea.project.yaml          # 必需：项目声明
+  patrol.project.yaml          # 必需：项目声明
   scripts/run_experiment.sh # 或 yaml 里声明的 launch 命令
   runs/                     # 运行产物根（可配置）
     <run_id>/
@@ -27,10 +27,10 @@
   reports/                  # 可选：若不设则用 session 目录
 ```
 
-## `aea.project.yaml`
+## `patrol.project.yaml`
 
 ```yaml
-aea_version: 1
+patrol_version: 1
 name: toy-optimize
 runs_root: runs
 primary_metric: score
@@ -70,7 +70,7 @@ fail_markers:
 
 ```json
 {
-  "aea_version": 1,
+  "patrol_version": 1,
   "run_id": "...",
   "slug": "...",
   "variant": "...",
@@ -89,11 +89,11 @@ fail_markers:
 {"status": "failed", "pid": 12345, "exit_code": 1}
 ```
 
-若缺失，AEA 根据 `train.log` 的 done/fail markers、metrics 更新时间、以及 pid 存活推断。
+若缺失，patrol 根据 `train.log` 的 done/fail markers、metrics 更新时间、以及 pid 存活推断。
 
 ## 内部 spec 如何指向项目
 
-监督任务 approve 后，AEA 将可执行配置冻结到 `session.json` 的 `spec.<skill>`（例如 `spec.experiment`）。Engine 由此**内存构造** `CampaignSpec`；普通模式不写 `campaign.from_plan.yaml`（仅 `records_mode=debug` 时可能导出到 `debug/`）。
+监督任务 approve 后，patrol 将可执行配置冻结到 `session.json` 的 `spec.<skill>`（例如 `spec.experiment`）。Engine 由此**内存构造** `CampaignSpec`；普通模式不写 `campaign.from_plan.yaml`（仅 `records_mode=debug` 时可能导出到 `debug/`）。
 
 逻辑等价于：
 
@@ -107,7 +107,7 @@ objective:
   primary_metric: score
   higher_is_better: true
 explore:
-  whitelist: [lr, width]     # 必须 ⊆ 项目 aea.project.yaml whitelist
+  whitelist: [lr, width]     # 必须 ⊆ 项目 patrol.project.yaml whitelist
 seed_queue:
   - slug: baseline
     variant: default
@@ -117,34 +117,34 @@ seed_queue:
 
 ## 动作边界与 guardrails
 
-- **Approve 前人审字段可改**：`aea plan revise`（drafting）可改 `whitelist` / `objective` / `gpus` / `seed` / `project_root`。
-- **Approve 后人审字段不可变**：上述字段冻结在 `spec`；运行期唯一配置通道是 `aea enqueue --override key=value`（key 必须 ⊆ 已批准 whitelist）。扩白名单须**新开 session** 并重新人审 approve，不可在 running 中 `plan revise` 扩白名单。
+- **Approve 前人审字段可改**：`patrol plan revise`（drafting）可改 `whitelist` / `objective` / `gpus` / `seed` / `project_root`。
+- **Approve 后人审字段不可变**：上述字段冻结在 `spec`；运行期唯一配置通道是 `patrol enqueue --override key=value`（key 必须 ⊆ 已批准 whitelist）。扩白名单须**新开 session** 并重新人审 approve，不可在 running 中 `plan revise` 扩白名单。
 - 不允许通过 shell/改代码绕过 whitelist 改超参。
 - Explore：enqueue 的 override **key 集合**记为 direction；子 run 相对 enqueue 时的 reference（baseline / global best）连续变差 ≥3 次 → 拒绝同方向（`direction_exhausted`），须换 knob 组合。荒谬数值（如过大 `batch_size`）可由 sanity bounds 拒绝。
-- GPU：有**非当前 Linux 用户** compute 进程的卡对 AEA 不可用；`gpus: []` 表示在本用户可用池中交叉选卡。同 session 可按显存装箱共卡（`hardware.idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu`）；默认 `max_jobs_per_gpu=1`，巡逻可用 `aea update-hardware` 按实测显存调高并发。
-- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`AEA_PROJECT_ROOT`）：`read`/`write`/`edit`/`bash` 均沙箱化；`write`/`edit`/`bash` 即使在边界内也拒绝（只许 `aea_enqueue` / `aea_update_hardware`；完整 `aea_plan_revise` 在巡逻中禁用）。
-- 硬禁止写入 `/home/wangwenxuan/`（mentor 树只读）。
+- GPU：有**非当前 Linux 用户** compute 进程的卡对 patrol 不可用；`gpus: []` 表示在本用户可用池中交叉选卡。同 session 可按显存装箱共卡（`hardware.idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu`）；默认 `max_jobs_per_gpu=1`，巡逻可用 `patrol update-hardware` 按实测显存调高并发。
+- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`PATROL_PROJECT_ROOT`）：`read`/`write`/`edit`/`bash` 均沙箱化；`write`/`edit`/`bash` 即使在边界内也拒绝（只许 `patrol_enqueue` / `patrol_update_hardware`；完整 `patrol_plan_revise` 在巡逻中禁用）。
+- 可选禁止写入前缀：`PATROL_FORBIDDEN_WRITE_PREFIXES`（逗号分隔绝对路径；默认空）。
 - 新 run = 新目录 + 新进程；不在训练中 kill+relaunch。
 - **launch 必须带回 `run_dir`**，否则无法监测指标。
 - attach + explore 时须非空 `seed_queue` 或 `explore_template`。
-- 用户可见时间统一为北京时间（Asia/Shanghai）；run 记录 `started_at` / `finished_at`（unix + CST）。
+- 用户可见时间默认 `Asia/Shanghai`（可用 `PATROL_TZ` 覆盖）；run 记录 `started_at` / `finished_at`（unix + 本地化标签）。
 
 ## 恢复与 attach
 
 ```bash
-aea run resume --session <id>
-aea attach --session <id> --run-dir /path/to/runs/<run_id>
+patrol run resume --session <id>
+patrol attach --session <id> --run-dir /path/to/runs/<run_id>
 ```
 
 ---
 
 ## 附录：GTT 适配器（已移除）
 
-历史版本支持 `adapter: gtt`（GTTWorkspace managed registry）。当前版本 **仅支持 `generic`**；若内部 CampaignSpec 指定 `adapter: gtt` 将报错。迁移：为项目添加 `aea.project.yaml` + `metrics.jsonl` 契约，使用 NL session / `aea supervise` 路径。
+历史版本支持 `adapter: gtt`（GTTWorkspace managed registry）。当前版本 **仅支持 `generic`**；若内部 CampaignSpec 指定 `adapter: gtt` 将报错。迁移：为项目添加 `patrol.project.yaml` + `metrics.jsonl` 契约，使用 NL session / `patrol supervise` 路径。
 
 GTT `run_state.json` 与 `status.json` 语义对照（只读兼容 monitor）：
 
-| GTT status | AEA 语义 |
+| GTT status | patrol 语义 |
 |------------|----------|
 | `completed` | done |
 | `failed` / `aborted` | failed |

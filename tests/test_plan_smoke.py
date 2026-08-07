@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from aea.plan import plan_approve, plan_revise, plan_start
-from aea.report_final import generate_report
-from aea.runtime import run_session_tick
-from aea.skills import list_skills, suggest_skills
+from patrol.plan import plan_approve, plan_revise, plan_start
+from patrol.report_final import generate_report
+from patrol.runtime import run_session_tick
+from patrol.skills import list_skills, suggest_skills
 
 
 def test_skills_registered():
     names = {s.name for s in list_skills()}
     assert "experiment" in names
     assert "upload" in names
-    assert (Path(__file__).resolve().parents[1] / "src/aea/skills/experiment/SKILL.md").exists()
+    assert (Path(__file__).resolve().parents[1] / "src/patrol/skills/experiment/SKILL.md").exists()
 
 
 def test_suggest_upload():
@@ -28,13 +28,13 @@ def test_suggest_experiment():
 def test_experiment_plan_proposes_whitelist(tmp_path: Path):
     root = tmp_path
     (root / "scripts").mkdir()
-    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
     (root / ".pi").mkdir()
     # minimal toy project contract
     proj = root / "examples" / "toy_project"
     proj.mkdir(parents=True)
-    (proj / "aea.project.yaml").write_text(
-        "aea_version: 1\nname: toy\nprimary_metric: score\nhigher_is_better: true\n"
+    (proj / "patrol.project.yaml").write_text(
+        "patrol_version: 1\nname: toy\nprimary_metric: score\nhigher_is_better: true\n"
         "whitelist: [lr, width, steps]\nlaunch:\n  command: [echo, hi]\n",
         encoding="utf-8",
     )
@@ -61,7 +61,7 @@ def test_experiment_plan_proposes_whitelist(tmp_path: Path):
 def test_plan_upload_flow(tmp_path: Path):
     root = tmp_path
     (root / "scripts").mkdir()
-    (root / "scripts" / "aea.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
     (root / ".pi").mkdir()
     src = root / "payload.txt"
     src.write_text("demo", encoding="utf-8")

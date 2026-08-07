@@ -6,7 +6,7 @@ import json
 import time
 from pathlib import Path
 
-from aea.records_cleanup import apply_cleanup, plan_cleanup
+from patrol.records_cleanup import apply_cleanup, plan_cleanup
 
 
 def _session(root: Path, name: str, *, status: str, dry: bool = False, age_days: float = 40) -> Path:

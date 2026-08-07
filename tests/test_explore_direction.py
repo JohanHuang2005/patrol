@@ -5,11 +5,11 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from aea.campaign import CampaignSpec, ExploreConfig, LaunchBlock, Objective
-from aea.decisions import enqueue_from_pi
-from aea.explore import DIRECTION_FAIL_LIMIT, check_sanity, record_explore_outcome
-from aea.skills.experiment.defaults import DEFAULT_SANITY
-from aea.state import CampaignState, MetricSnapshot, RunRecord
+from patrol.campaign import CampaignSpec, ExploreConfig, LaunchBlock, Objective
+from patrol.decisions import enqueue_from_pi
+from patrol.explore import DIRECTION_FAIL_LIMIT, check_sanity, record_explore_outcome
+from patrol.skills.experiment.defaults import DEFAULT_SANITY
+from patrol.state import CampaignState, MetricSnapshot, RunRecord
 
 
 def _spec(higher: bool = True) -> CampaignSpec:

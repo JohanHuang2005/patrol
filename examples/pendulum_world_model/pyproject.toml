@@ -1,7 +1,7 @@
 [project]
-name = "aea-pendulum-world-model"
+name = "patrol-pendulum-world-model"
 version = "0.1.0"
-description = "Pendulum-v1 PETS/MBPO-style world-model RL for AEA"
+description = "Pendulum-v1 PETS/MBPO-style world-model RL for patrol"
 requires-python = ">=3.10"
 dependencies = [
   "torch==2.10.0",

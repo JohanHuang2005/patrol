@@ -1,10 +1,10 @@
-# AEA Architecture
+# patrol Architecture
 
 ## Overview
 
-AEA（auto-experiment-agentic）将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录。
+patrol（auto-experiment-agentic）将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录。
 
-外层（Cursor / Codex / Claude）经 `.cursor/skills/aea-caller` 使用三意图 **start / report / stop**；可执行契约冻结在 `session.json` 的 `spec`，Engine 内存构造 `CampaignSpec`（普通模式不写 campaign yaml）。
+外层（Cursor / Codex / Claude）经 `.cursor/skills/patrol-caller` 使用三意图 **start / report / stop**；可执行契约冻结在 `session.json` 的 `spec`，Engine 内存构造 `CampaignSpec`（普通模式不写 campaign yaml）。
 
 ## Layer diagram
 
@@ -14,7 +14,7 @@ flowchart TB
     NL[Natural language]
     Approve[plan approve]
   end
-  subgraph aea [AEA Python]
+  subgraph patrolPkg [patrol Python]
     Plan[plan.py]
     Session[SessionStore]
     Skill[skills/experiment]
@@ -25,10 +25,10 @@ flowchart TB
   end
   subgraph pi [Pi optional]
     Patrol[Patrol LLM]
-    Tools[aea_* tools]
+    Tools[patrol_* tools]
   end
   subgraph project [Experiment project]
-    Contract[aea.project.yaml]
+    Contract[patrol.project.yaml]
     Runs[runs/run_id/]
   end
 
@@ -52,7 +52,7 @@ flowchart TB
 
 | Layer | Module | Responsibility |
 |-------|--------|----------------|
-| Caller | `.cursor/skills/aea-caller` | Outer start / report / stop for Cursor/Codex/Claude |
+| Caller | `.cursor/skills/patrol-caller` | Outer start / report / stop for Cursor/Codex/Claude |
 | Plan | `plan.py` | NL → draft; approve freezes `session.json` `spec` |
 | Session | `session.py` | `session.json` / `runtime.json` / `journal.jsonl` SSOT |
 | Skill | `skills/experiment/` | **Owns** hardware/sanity/explore/budget defaults; `build_campaign_spec`; `on_tick` → Engine |
@@ -60,13 +60,13 @@ flowchart TB
 | Adapter | `adapters/generic.py` | Launch via contract; write `run_manifest.json` |
 | Monitor | `monitor.py` | Read `metrics.jsonl`, infer done/failed/stalled |
 | Guardrails | `guardrails.py` | Whitelist-only overrides; project boundary via skill capability |
-| Pi | `.pi/extensions/aea/` + `aea-ops` | Inner patrol via `aea_enqueue` (approved whitelist only) |
+| Pi | `.pi/extensions/patrol/` + `patrol-ops` | Inner patrol via `patrol_enqueue` (approved whitelist only) |
 
 ### Skill vs agent vs project
 
 ```
 Skill     = device + supervision policy (hardware, sanity, explore, budgets) + draft heuristics
-Project   = aea.project.yaml (launch, metric, whitelist) + training scripts
+Project   = patrol.project.yaml (launch, metric, whitelist) + training scripts
 Agent     = session lifecycle, engine, GPU query mechanism, guardrail enforcement
 ```
 
@@ -82,17 +82,17 @@ SSOT layout (pinned `records_mode` at create; no legacy file-name compat):
 | `session.json` | brief, meta, schedule, **intent** (semantic), `draft_spec` / frozen **spec** (executable), `records_mode` |
 | `runtime.json` | Engine hot state: runs, queue, frozen budgets, explore_dirs |
 | `journal.jsonl` | Incremental only: `lifecycle` / `spec_revise` / `trial` / `run_progress` / `think` |
-| `report.md` | On-demand via `aea report` / `aea supervise report` (progress + results) |
+| `report.md` | On-demand via `patrol report` / `patrol supervise report` (progress + results) |
 
 `status.md` / `plan.md` are **not** persisted (render on demand).  
-Debug mode (`records_mode=debug` or create-time `AEA_RECORDS_MODE=debug`): extra `debug/` (ticks, token usage, patrol.log, briefings). Replaces `AEA_VERBOSE_RECORDS`.
+Debug mode (`records_mode=debug` or create-time `PATROL_RECORDS_MODE=debug`): extra `debug/` (ticks, token usage, patrol.log, briefings). Replaces `PATROL_VERBOSE_RECORDS`.
 
-Outer agents (Cursor/Codex/Claude) should use `.cursor/skills/aea-caller` intents: **start / report / stop**.
+Outer agents (Cursor/Codex/Claude) should use `.cursor/skills/patrol-caller` intents: **start / report / stop**.
 
 Patrol ops digest includes `explore_history` (prior trial configs → metric/outcome/hypothesis)
 so Pi can condition new enqueues on what already failed or worked.
 
-Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sessions).
+Cleanup: `patrol records cleanup` (dry-run by default; never deletes `running` sessions).
 
 ### GPU ownership & packing
 
@@ -100,12 +100,12 @@ Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sess
   - `idle_min_free_mb` — free memory required before another launch
   - `launch_reserve_mb` — per-launch reservation until nvidia-smi catches up
   - `max_jobs_per_gpu` — session concurrent jobs per card (default `1` for a conservative first wave; patrol may raise)
-- Boundary is **this Linux user vs others** (`AEA_GPU_OWNER_USER`, default login/`USER`).
-- Optional ops env overrides: `AEA_GPU_*`, `AEA_MAX_QUEUE_DEPTH` (when set, override skill values).
+- Boundary is **this Linux user vs others** (`PATROL_GPU_OWNER_USER`, default login/`USER`).
+- Optional ops env overrides: `PATROL_GPU_*`, `PATROL_MAX_QUEUE_DEPTH` (when set, override skill values).
 - GPUs with other users' compute apps → `excluded_other_user`, never launched on.
 - Empty `gpus` = share idle pool among this user's sessions.
 - Same session may **pack multiple jobs on one GPU** when free memory and `max_jobs_per_gpu` allow (not a hard one-job-per-card lock).
-- Human-reviewed fields stay frozen after approve; **hardware packing knobs** may be updated at runtime via `aea update-hardware` / patrol `aea_update_hardware`.
+- Human-reviewed fields stay frozen after approve; **hardware packing knobs** may be updated at runtime via `patrol update-hardware` / patrol `patrol_update_hardware`.
 
 ### Explore constraints
 
@@ -114,14 +114,14 @@ Cleanup: `aea records cleanup` (dry-run by default; never deletes `running` sess
 
 ## Config change channels (guardrails)
 
-1. **Pre-approve drafting**: `aea plan revise` may freely edit human-reviewed fields (`whitelist`, `objective`, `gpus`, `seed`, `project_root`).
+1. **Pre-approve drafting**: `patrol plan revise` may freely edit human-reviewed fields (`whitelist`, `objective`, `gpus`, `seed`, `project_root`).
 2. **After approve (immutable contract)**: those fields are frozen in `session.json` `spec`. Mid-run `plan revise` cannot change them (attempts are ignored and logged). Expanding the whitelist requires a **new session** / human re-approve before run.
-3. **Running explore**: `aea enqueue --override key=value` — keys must be in the **approved** explore whitelist; subject to direction/sanity checks. This is the only hyperparameter channel on patrol.
-4. **Packing knobs (unlocked)**: `aea update-hardware` / patrol `aea_update_hardware` may tune `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu` (etc.) without touching the human-reviewed contract.
-5. **Patrol mode**: Pi sets `AEA_PATROL=1` + `AEA_PROJECT_ROOT`; file I/O sandboxed to project root; `aea_plan_revise` is not in the patrol tool set.
+3. **Running explore**: `patrol enqueue --override key=value` — keys must be in the **approved** explore whitelist; subject to direction/sanity checks. This is the only hyperparameter channel on patrol.
+4. **Packing knobs (unlocked)**: `patrol update-hardware` / patrol `patrol_update_hardware` may tune `idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu` (etc.) without touching the human-reviewed contract.
+5. **Patrol mode**: Pi sets `PATROL_MODE=1` + `PATROL_PROJECT_ROOT`; file I/O sandboxed to project root; `patrol_plan_revise` is not in the patrol tool set.
 
 No other path should mutate training hyperparameters.
 
 ## Timezone
 
-User-visible times (`report.md`, `journal.jsonl` `ts_cst`, `session.json` CST fields) use **Asia/Shanghai** (`YYYY-MM-DD HH:mm:ss CST`). Internal fields may keep unix epoch.
+User-visible times (`report.md`, `journal.jsonl` `ts_cst`, `session.json` CST fields) use **`PATROL_TZ`** (default `Asia/Shanghai`, labeled `CST` when default). Internal fields may keep unix epoch.

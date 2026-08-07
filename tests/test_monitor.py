@@ -6,9 +6,9 @@ import os
 import time
 from pathlib import Path
 
-from aea.campaign import CampaignSpec, ExploreConfig, Objective
-from aea.monitor import classify_run, read_metrics_jsonl
-from aea.state import RunRecord
+from patrol.campaign import CampaignSpec, ExploreConfig, Objective
+from patrol.monitor import classify_run, read_metrics_jsonl
+from patrol.state import RunRecord
 
 
 def _spec() -> CampaignSpec:

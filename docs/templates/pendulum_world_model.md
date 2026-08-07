@@ -15,30 +15,30 @@ RL / world model 类实验监督模板。
 | project_root | `examples/pendulum_world_model` |
 | objective.primary_metric | `eval_return` |
 | objective.higher_is_better | `true` |
-| whitelist | 见项目 `aea.project.yaml` |
+| whitelist | 见项目 `patrol.project.yaml` |
 
 ## 环境说明
 
-- 可能需要 `AEA_GYMNASIUM_SITE` 等 env（adapter 会从 host 环境转发）
+- 可能需要 `PATROL_GYMNASIUM_SITE` 等 env（adapter 会从 host 环境转发）
 - 确认 `examples/pendulum_world_model/scripts/run_experiment.py` 可本地 smoke
 
 ## 推荐路径（外层三意图）
 
 ```bash
-./scripts/aea.sh supervise start --text "监督 examples/pendulum_world_model，提高 eval_return，探索 lr hidden，每 30 分钟"
+./scripts/patrol.sh supervise start --text "监督 examples/pendulum_world_model，提高 eval_return，探索 lr hidden，每 30 分钟"
 # 人审后：
-./scripts/aea.sh supervise start --text "…" --approve --daemon
-./scripts/aea.sh supervise report --session <id>
-./scripts/aea.sh supervise stop --session <id>
+./scripts/patrol.sh supervise start --text "…" --approve --daemon
+./scripts/patrol.sh supervise report --session <id>
+./scripts/patrol.sh supervise stop --session <id>
 ```
 
 ## CLI 底层示例
 
 ```bash
-./scripts/aea.sh plan start --text "监督 examples/pendulum_world_model，提高 eval_return，探索 lr hidden，每 30 分钟"
-./scripts/aea.sh plan approve --session <id>
-./scripts/aea.sh run start --session <id> --no-pi   # 先无 Pi 验证 launch
-./scripts/aea.sh run resume --session <id>          # 中断后恢复
+./scripts/patrol.sh plan start --text "监督 examples/pendulum_world_model，提高 eval_return，探索 lr hidden，每 30 分钟"
+./scripts/patrol.sh plan approve --session <id>
+./scripts/patrol.sh run start --session <id> --no-pi   # 先无 Pi 验证 launch
+./scripts/patrol.sh run resume --session <id>          # 中断后恢复
 ```
 
 ## 干跑验证

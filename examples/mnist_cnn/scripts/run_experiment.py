@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classic MNIST CNN training — conforms to AEA CONTRACT (docs/CONTRACT.md)."""
+"""Classic MNIST CNN training — conforms to patrol CONTRACT (docs/CONTRACT.md)."""
 
 from __future__ import annotations
 

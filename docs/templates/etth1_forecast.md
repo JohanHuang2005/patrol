@@ -28,21 +28,21 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt  # 若项目�
 ## 推荐路径（外层三意图）
 
 ```bash
-./scripts/aea.sh supervise start --text "监督 examples/etth1_forecast，降低 val_mse，只调 lr batch_size d_model，每 15 分钟"
+./scripts/patrol.sh supervise start --text "监督 examples/etth1_forecast，降低 val_mse，只调 lr batch_size d_model，每 15 分钟"
 # 人审后：
-./scripts/aea.sh supervise start --text "…" --approve --daemon
-./scripts/aea.sh supervise report --session <id>
+./scripts/patrol.sh supervise start --text "…" --approve --daemon
+./scripts/patrol.sh supervise report --session <id>
 ```
 
 ## CLI 底层示例
 
 ```bash
-./scripts/aea.sh plan start --text "监督 examples/etth1_forecast，降低 val_mse，只调 lr batch_size d_model，每 15 分钟"
-./scripts/aea.sh plan approve --session <id>
-./scripts/aea.sh run tick --session <id>
+./scripts/patrol.sh plan start --text "监督 examples/etth1_forecast，降低 val_mse，只调 lr batch_size d_model，每 15 分钟"
+./scripts/patrol.sh plan approve --session <id>
+./scripts/patrol.sh run tick --session <id>
 ```
 
 ## 探索提示
 
-- 完成后 run 显示 `next=await_pi` → Pi/CLI `aea enqueue --from-run <parent> --override lr=0.0001`
+- 完成后 run 显示 `next=await_pi` → Pi/CLI `patrol enqueue --from-run <parent> --override lr=0.0001`
 - 队列满时 enqueue 会背压；同一 parent 的新 enqueue 会替换其 pending 排队项

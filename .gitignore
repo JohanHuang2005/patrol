@@ -5,6 +5,8 @@ pi/node_modules/
 .pi/agent/npm/
 .pi/agent/git/
 .pi/agent/auth.json
+.pi/agent/models.json
+.pi/agent/trust.json
 .pi/npm/
 .pi/git/
 .auto/
@@ -31,3 +33,5 @@ examples/toy_project/reports/
 **/.venv
 **/.venv/
 **/node_modules/
+# scp / reverse-tunnel accidental local dirs (e.g. user@host:/)
+*@*:/

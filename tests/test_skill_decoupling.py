@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from aea.campaign import HardwareConfig, load_campaign
-from aea.skills import get_registry, plan_skill_ref, reset_registry, skills_with_capability
-from aea.skills.base import CAP_CAMPAIGN, CAP_PROJECT_ROOT, CAP_UPLOAD
-from aea.skills.experiment.defaults import DEFAULT_HARDWARE, DEFAULT_SANITY
-from aea.skills.experiment.skill import ExperimentSkill, _guess_project_root, materialize_campaign
-from aea.session import Plan, SessionStore, SkillRef
+from patrol.campaign import HardwareConfig, load_campaign
+from patrol.skills import get_registry, plan_skill_ref, reset_registry, skills_with_capability
+from patrol.skills.base import CAP_CAMPAIGN, CAP_PROJECT_ROOT, CAP_UPLOAD
+from patrol.skills.experiment.defaults import DEFAULT_HARDWARE, DEFAULT_SANITY
+from patrol.skills.experiment.skill import ExperimentSkill, _guess_project_root, materialize_campaign
+from patrol.session import Plan, SessionStore, SkillRef
 
 
 def test_auto_discovers_builtin_skills():
@@ -37,12 +37,12 @@ def test_plan_skill_ref_by_capability():
 
 
 def test_guess_project_root_scans_contract(tmp_path: Path):
-    """No hardcoded example names — discover via aea.project.yaml."""
+    """No hardcoded example names — discover via patrol.project.yaml."""
     examples = tmp_path / "examples"
     proj = examples / "my_custom_task"
     proj.mkdir(parents=True)
-    (proj / "aea.project.yaml").write_text(
-        "aea_version: 1\nname: my-custom\nprimary_metric: score\nwhitelist: [lr]\n",
+    (proj / "patrol.project.yaml").write_text(
+        "patrol_version: 1\nname: my-custom\nprimary_metric: score\nwhitelist: [lr]\n",
         encoding="utf-8",
     )
     assert _guess_project_root("请监督 my_custom_task 训练", tmp_path) == "examples/my_custom_task"
@@ -52,13 +52,13 @@ def test_guess_project_root_scans_contract(tmp_path: Path):
 def test_draft_config_includes_skill_policy(tmp_path: Path):
     examples = tmp_path / "examples" / "demo"
     examples.mkdir(parents=True)
-    (examples / "aea.project.yaml").write_text(
-        "aea_version: 1\nname: demo\nprimary_metric: val_acc\nhigher_is_better: true\n"
+    (examples / "patrol.project.yaml").write_text(
+        "patrol_version: 1\nname: demo\nprimary_metric: val_acc\nhigher_is_better: true\n"
         "whitelist: [lr, batch_size]\n",
         encoding="utf-8",
     )
     skill = ExperimentSkill()
-    cfg = skill.draft_config("监督 examples/demo，提高准确率", {"aea_root": str(tmp_path)})
+    cfg = skill.draft_config("监督 examples/demo，提高准确率", {"patrol_root": str(tmp_path)})
     assert cfg["project_root"] == "examples/demo"
     assert cfg["hardware"]["idle_mem_mb"] == DEFAULT_HARDWARE["idle_mem_mb"]
     assert "lr" in cfg["sanity_bounds"]
@@ -67,7 +67,7 @@ def test_draft_config_includes_skill_policy(tmp_path: Path):
 
 
 def test_materialize_campaign_writes_hardware(tmp_path: Path):
-    root = tmp_path / "aea"
+    root = tmp_path / "patrol"
     root.mkdir()
     store = SessionStore.create(root, title_hint="t")
     cfg = {

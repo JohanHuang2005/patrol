@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal experiment that conforms to AEA CONTRACT — no GTT dependency."""
+"""Minimal experiment that conforms to patrol CONTRACT — no GTT dependency."""
 
 from __future__ import annotations
 

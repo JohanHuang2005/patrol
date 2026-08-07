@@ -3,10 +3,10 @@
   "defaultModel": "gpt-5.4-mini",
   "sessionDir": "records/sessions",
   "extensions": [
-    "./extensions/aea"
+    "./extensions/patrol"
   ],
   "skills": [
-    "./skills/aea-ops",
-    "./skills/aea-contract"
+    "./skills/patrol-ops",
+    "./skills/patrol-contract"
   ]
 }
