@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 # Prepare env for Pendulum-v1 world-model RL.
-# Offline-friendly: reuse cifar100 torch venv + GTT gymnasium when PyPI is down.
+# Offline-friendly: reuse cifar100 torch venv + optional gymnasium site-packages when PyPI is down.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}"
 PATROL_ROOT="$(cd "$ROOT/../.." && pwd)"
 CIFAR_VENV="$PATROL_ROOT/examples/cifar100_resnet/.venv"
-GTT_SITE="${PATROL_GYMNASIUM_SITE:-}"
-if [[ -z "$GTT_SITE" && -n "${GTT_WORKSPACE:-}" ]]; then
-  GTT_SITE="$GTT_WORKSPACE/.venv/lib/python3.12/site-packages"
-fi
+GYM_SITE="${PATROL_GYMNASIUM_SITE:-}"
 
 if curl -sS -o /dev/null --connect-timeout 1 http://127.0.0.1:10808 2>/dev/null; then
   export http_proxy=http://127.0.0.1:10808
@@ -26,7 +23,9 @@ if [[ -x "$CIFAR_VENV/bin/python" ]]; then
   echo "linked .venv -> $CIFAR_VENV"
   # Ensure gymnasium importable without mutating shared venv: sitecustomize shim
   mkdir -p "$ROOT/.pth_hooks"
-  echo "$GTT_SITE" > "$ROOT/.pth_hooks/gtt_gymnasium.pth"
+  if [[ -n "$GYM_SITE" ]]; then
+    echo "$GYM_SITE" > "$ROOT/.pth_hooks/gymnasium_site.pth"
+  fi
   # Also drop a .pth into a project-local path loaded via PYTHONPATH
   export PYTHONPATH="$ROOT/.pth_hooks${PYTHONPATH:+:$PYTHONPATH}"
 else
@@ -37,8 +36,8 @@ fi
 # Launch already uses `uv run --project .`; with symlinked venv, inject via .venv check below.
 SITE_HOOK="$ROOT/.pth_hooks"
 mkdir -p "$SITE_HOOK"
-if [[ -n "$GTT_SITE" && -d "$GTT_SITE/gymnasium" ]]; then
-  echo "$GTT_SITE" > "$SITE_HOOK/gtt_site.pth"
+if [[ -n "$GYM_SITE" && -d "$GYM_SITE/gymnasium" ]]; then
+  echo "$GYM_SITE" > "$SITE_HOOK/gymnasium_site.pth"
 fi
 
 echo "[2/2] sanity check"

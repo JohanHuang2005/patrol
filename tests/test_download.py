@@ -25,6 +25,62 @@ def test_download_draft_and_validate():
     bad = {"src": "/x", "dest": "/local/out", "mode": "scp"}
     assert any("user@host" in e for e in skill.validate_config(bad))
 
+    watch = skill.draft_config("监控 /tmp/big.bin 拖拽下载 mode=watch，每 2 分钟", {})
+    assert watch["mode"] == "watch"
+    assert watch["src"] == "/tmp/big.bin"
+    assert not skill.validate_config(watch)
+
+
+def test_plan_download_watch_flow(tmp_path: Path):
+    root = tmp_path
+    (root / "scripts").mkdir()
+    (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    (root / ".pi").mkdir()
+    src = root / "big.bin"
+    src.write_bytes(b"x" * 1024)
+
+    store = plan_start(
+        root,
+        f"每 1 分钟监控 {src} 拖拽下载 mode=watch",
+        skills=["download"],
+    )
+    plan_approve(store)
+    result = run_session_tick(store, invoke_pi=False)
+    assert any(a.get("ok") and a.get("action") == "watch_src" for a in result["actions"])
+    plan = store.load_plan()
+    assert plan is not None
+    assert plan.skills[0].config.get("last_status") in {"idle", "transferring", "done", "watching"}
+    assert plan.skills[0].config.get("src_size_bytes") == 1024
+
+
+def test_probe_transfer_progress(tmp_path: Path):
+    import subprocess
+    import sys
+    import time
+
+    from patrol.skills.download.skill import _probe_transfer
+
+    src = tmp_path / "xfer.bin"
+    src.write_bytes(b"y" * (1024 * 1024))
+    # Hold an open fd and advance the offset without closing.
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import time,sys; f=open(sys.argv[1],'rb'); f.read(200000); time.sleep(30)",
+            str(src),
+        ]
+    )
+    try:
+        time.sleep(0.3)
+        probe = _probe_transfer(src, src.stat().st_size)
+        assert probe["readers"] >= 1
+        assert probe["pid"] == holder.pid
+        assert probe["pos"] is not None and int(probe["pos"]) >= 200000
+    finally:
+        holder.kill()
+        holder.wait(timeout=5)
+
 
 def test_plan_download_mock_flow(tmp_path: Path):
     root = tmp_path

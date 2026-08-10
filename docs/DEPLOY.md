@@ -44,11 +44,11 @@ Primary UX is chat → `patrol-caller` skill → short plan review → daemon (s
 
 ```bash
 ./scripts/patrol.sh --skill-path ~/.patrol/skills skills
-./scripts/patrol.sh supervise start --skill my-occ-tune \
-  --text "用我的 my-occ-tune 监督 /path/to/project，优化 eval_return、comfort"
+./scripts/patrol.sh supervise start --skill my-tune \
+  --text "Use my-tune to supervise /path/to/project, optimize score, val_acc"
 ```
 
-详见 [README § 接上客户自有 skill](../README.md#接上客户自有-skill) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
+详见 [README § Bring your own skill](../README.md#bring-your-own-skill) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 内层 Pi（patrol / 值班）
 

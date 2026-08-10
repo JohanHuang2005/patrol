@@ -1,148 +1,159 @@
 # patrol
 
-在 Cursor / Codex / Claude 里用自然语言开监督任务：说明要盯哪个实验、优化什么指标 → Agent 起草**短计划** → 你确认 → 后台周期监测，并在白名单内探索配置。
+[![CI](https://github.com/JohanHuang2005/patrol/actions/workflows/ci.yml/badge.svg)](https://github.com/JohanHuang2005/patrol/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 
-外层只需三句话：**开始 / 出报告 / 停下**。
+**English** | [中文](README.zh-CN.md)
 
-> GitHub：[JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **不发布 PyPI** · 安装用 `pip install -e .`
+Chat-first experiment supervision: tell Cursor / Codex / Claude what to watch and which metrics to improve → the agent drafts a **short plan** → you approve → a background daemon monitors and explores configs inside a whitelist.
 
----
+You only need three intents: **start / report / stop**.
 
-## 我该读哪份文档？
-
-先读本页，再按需求跳转：
-
-| 你想… | 去这里 |
-|--------|--------|
-| **5 分钟跑通**（玩具项目干跑） | 下方 [快速开始](#快速开始) |
-| **把我的训练项目接上 patrol** | [docs/CONTRACT.md](docs/CONTRACT.md)（`patrol.project.yaml` + metrics） |
-| **安装、GPU、daemon、环境变量** | [docs/DEPLOY.md](docs/DEPLOY.md) |
-| **用我自己写的 skill**（「用我的 X 监督 Y，优化 a,b,c」） | [接上客户 skill](#接上客户自有-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
-| **把服务器文件下到桌面** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
-| **卡住了 / enqueue 被拒 / 没 GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
-| **长任务怎么跟 Agent 说话** | [docs/templates/](docs/templates/) |
-| **搞懂内部怎么分层** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| **给 patrol 仓库本身提 PR / 加内置 skill** | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
-| **文档总索引** | [docs/README.md](docs/README.md) |
-
-日常你只需要看 **报告**（`report.md`）。排障再开 `--records-mode debug`。
+> GitHub: [JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **not on PyPI** · install with `pip install -e .` · MIT
 
 ---
 
-## 快速开始
+## Which doc should I read?
 
-### 1. 安装
+Start here, then jump:
+
+| You want… | Go here |
+|-----------|---------|
+| **5-minute smoke** (toy dry-run) | [Quick start](#quick-start) below |
+| **Wire your training project** | [docs/CONTRACT.md](docs/CONTRACT.md) (`patrol.project.yaml` + metrics) |
+| **Install, GPU, daemon, env vars** | [docs/DEPLOY.md](docs/DEPLOY.md) |
+| **Use your own skill** | [Bring your own skill](#bring-your-own-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **Pull server files to your desktop** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
+| **Stuck / enqueue rejected / no GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
+| **Long-task chat templates** | [docs/templates/](docs/templates/) |
+| **How layers fit together** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| **PR / add a built-in skill** | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **Docs index** | [docs/README.md](docs/README.md) |
+
+Day to day, read **`report.md`**. Open `--records-mode debug` only when debugging.
+
+---
+
+## Quick start
+
+### 1. Install
 
 ```bash
-cd ~/projects/patrol   # 本机仓库根
+git clone https://github.com/JohanHuang2005/patrol.git
+cd patrol
 python3 -m pip install -e ".[dev]"
 ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.cursor/skills/patrol-caller
 ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.codex/skills/patrol-caller
 ```
 
-可选内层 Pi（Node ≥ 22）：`cd pi && npm install && cd ..`，再复制 `.pi/agent/models.example.json` → `models.json`（及 `trust`）。细节见 [DEPLOY.md](docs/DEPLOY.md)。
+Optional inner Pi (Node ≥ 22): `cd pi && npm install && cd ..`, then copy `.pi/agent/models.example.json` → `models.json` (and `trust`). Details: [DEPLOY.md](docs/DEPLOY.md).
 
-### 2. 聊天（推荐）
+### 2. Chat (recommended)
 
-1. 打开 Cursor / Codex / Claude，例如说：  
-   「监督 `examples/toy_project`，干跑，提高 score」
-2. Agent 会**只读**看一眼项目，再给出**短计划**（项目、指标、白名单、seed、GPU…）让你确认。
-3. 你说可以后，Agent `--approve --daemon`。
-4. 「出报告」→ 看进度；「停」→ 结束。
+1. In Cursor / Codex / Claude, say for example:  
+   “Supervise `examples/toy_project`, dry-run, improve score”
+2. The agent **read-only** inspects the project, then shows a **short plan** (project, metrics, whitelist, seed, GPUs…) for your review.
+3. After you approve, the agent runs with `--approve --daemon`.
+4. “Report” → progress; “Stop” → end.
 
-能力边界：探索 = 白名单内 `enqueue`（不是 Optuna/网格搜索）；失败不会自动同配置重跑。
+Scope: exploration = whitelist `enqueue` (not Optuna / grid search); failed runs are not auto-retried with the same config.
 
-### 3. CLI 冒烟（无 Pi）
+### 3. CLI smoke (no Pi)
 
 ```bash
-./scripts/patrol.sh supervise start --text "监督 examples/toy_project，干跑，提高 score"
-# 确认短计划后：
+./scripts/patrol.sh supervise start --text "Supervise examples/toy_project, dry-run, improve score"
+# After reviewing the short plan:
 ./scripts/patrol.sh supervise start --text "…" --approve --daemon
 ./scripts/patrol.sh supervise report --session <id>
 ./scripts/patrol.sh supervise stop --session <id>
 ```
 
+Full CLI lives in [DEPLOY.md](docs/DEPLOY.md) / [ARCHITECTURE.md](docs/ARCHITECTURE.md) — not required for daily use.
+
 ---
 
-## 接上客户自有 skill
+## Bring your own skill
 
-内置 `experiment` / `download` 是参考实现。你也可以挂自己的 skill（目录里有 `skill.py`），然后说：
+Built-in `experiment` / `download` are reference implementations. You can plug in your own skill (directory with `skill.py`) and say:
 
-> 用我的 `occ-tune` skill，监督 `/path/to/project`，优化 `eval_return`、comfort、energy
+> Use my `my-tune` skill to supervise `/path/to/project`, optimize `score` and `val_acc`
 
 ```bash
-# 方式 A：用户目录
+# A: user directory
 mkdir -p ~/.patrol/skills
-ln -sfn /path/to/my-occ-tune ~/.patrol/skills/occ-tune
+ln -sfn /path/to/my-tune ~/.patrol/skills/my-tune
 
-# 方式 B：环境变量（多个根用 : 分隔）
+# B: env var (multiple roots separated by :)
 export PATROL_SKILL_PATHS=$HOME/my-skills
 
-# 方式 C：单次命令
+# C: one-shot
 ./scripts/patrol.sh --skill-path /path/to/parent skills
 ./scripts/patrol.sh supervise start \
-  --skill occ-tune --skill-path /path/to/parent \
-  --text "用我的 occ-tune 监督 … 优化 a,b,c"
+  --skill my-tune --skill-path /path/to/parent \
+  --text "Use my-tune to supervise … optimize a,b,c"
 ```
 
-最小模板：[examples/external_skill_stub](examples/external_skill_stub/)。协议与发布说明：[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
+Minimal template: [examples/external_skill_stub](examples/external_skill_stub/). Protocol: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-多指标时：第一个作主指标（排序用），其余进 `secondary_metrics`（报告里展示）。
-
----
-
-## 应用场景（示例项目）
-
-| 场景 | 去哪 | 说明 |
-|------|------|------|
-| 冒烟 | `examples/toy_project` | 干跑 plan → approve → tick |
-| 图像分类 | `examples/cifar100_resnet` | 提高 `val_acc` |
-| 时序 | `examples/etth1_forecast` | 降低 `val_mse` |
-| 世界模型 | `examples/pendulum_world_model` | 白名单探索 |
-| 外部 skill 模板 | `examples/external_skill_stub` | 客户插件最小样例 |
-| 服务器→桌面 | `download` skill | [DOWNLOAD.md](docs/DOWNLOAD.md) |
-
-把你自己的实验接进来：先满足 [CONTRACT.md](docs/CONTRACT.md)。
+With multiple metrics, the first is primary (ranking); the rest are `secondary_metrics` (shown in reports).
 
 ---
 
-## 你日常会碰到的产物
+## Example projects
 
-一次监督 = 一个 `records/<session_id>/`：
+| Scenario | Where | Notes |
+|----------|-------|-------|
+| Smoke | `examples/toy_project` | Dry plan → approve → tick |
+| Image classification | `examples/cifar100_resnet` | Improve `val_acc` |
+| MNIST | `examples/mnist_cnn` | Small CNN baseline |
+| Time series | `examples/etth1_forecast` | Lower `val_mse` |
+| World model | `examples/pendulum_world_model` | Whitelist exploration |
+| External skill stub | `examples/external_skill_stub` | Minimal customer plugin |
+| Server → desktop | `download` skill | [DOWNLOAD.md](docs/DOWNLOAD.md) |
 
-| 你需要看的 | 说明 |
-|------------|------|
-| **`report.md`** | 进度与结果（`supervise report`） |
-| 短计划 / 口语摘要 | Agent 在聊天里展示，确认后再批准 |
-
-| 引擎内部（一般不用翻） | 说明 |
-|------------------------|------|
-| `session.json` / `runtime.json` | 状态机，保证 daemon 能跑 |
-| `journal.jsonl` | normal 仅少量 `trial`/`spec_revise`；完整审计用 `--records-mode debug` |
-| `debug/` | 仅 debug 模式 |
+Wire your own experiment after satisfying [CONTRACT.md](docs/CONTRACT.md).
 
 ---
 
-## 仓库地图（给好奇的人）
+## Artifacts you actually need
 
-| 路径 | 作用 |
+One supervision = one `records/<session_id>/`:
+
+| You need | Meaning |
+|----------|---------|
+| **`report.md`** | Progress and results (`supervise report`) |
+| Short plan / chat summary | Shown in chat; approve before run |
+
+| Engine internals (usually ignore) | Meaning |
+|-----------------------------------|---------|
+| `session.json` / `runtime.json` | State machine for the daemon |
+| `journal.jsonl` | Normal mode: few `trial` / `spec_revise` events; full audit with `--records-mode debug` |
+| `debug/` | Debug mode only |
+
+---
+
+## Repo map
+
+| Path | Role |
 |------|------|
-| `src/patrol/` | 核心包 + 内置 skills |
-| `examples/` | 示例实验与外部 skill 模板 |
-| `docs/` | 按主题的说明（从 [docs/README.md](docs/README.md) 进） |
-| `.cursor/skills/patrol-caller` | 外层聊天三意图 |
-| `.pi/` / `pi/` | 可选内层 Pi |
-| `scripts/patrol.sh` / `pi.sh` | 仅这两个脚本入口 |
-| `records/` | 运行时（gitignore） |
+| `src/patrol/` | Core package + built-in skills |
+| `examples/` | Sample experiments and external skill stub |
+| `docs/` | Topic docs ([docs/README.md](docs/README.md)) |
+| `.cursor/skills/patrol-caller` | Outer chat three-intent skill |
+| `.pi/` / `pi/` | Optional inner Pi |
+| `scripts/patrol.sh` / `pi.sh` | Script entrypoints |
+| `records/` | Runtime (gitignored) |
 
 ```bash
-./scripts/patrol.sh skills   # 列出已发现的 skill（含外部）
+./scripts/patrol.sh skills   # list discovered skills (incl. external)
 ```
 
 ---
 
-## 下一步
+## Next steps
 
-- 部署与运维细节 → [docs/DEPLOY.md](docs/DEPLOY.md)  
-- 契约与 overrides 怎么接到训练脚本 → [docs/CONTRACT.md](docs/CONTRACT.md)  
-- 排障 → [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+- Deploy & ops → [docs/DEPLOY.md](docs/DEPLOY.md)  
+- Contract & overrides → [docs/CONTRACT.md](docs/CONTRACT.md)  
+- Troubleshooting → [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)  
+- Contributing / security → [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)

@@ -13,7 +13,7 @@ from patrol.gpu import parse_cuda_visible
 from patrol.queue import update_metric
 from patrol.state import CampaignState, MetricSnapshot, RunRecord
 
-# CONTRACT status.json + GTT run_state.json → patrol status
+# CONTRACT status.json + legacy run_state.json sidecar → patrol status
 _DONE = frozenset({"done", "completed"})
 _FAILED = frozenset({"failed", "aborted", "error"})
 
@@ -144,7 +144,7 @@ def process_alive(pid: int | None) -> bool | None:
 
 
 def read_sidecar(run_dir: Path) -> dict[str, Any] | None:
-    """Prefer CONTRACT status.json; fall back to GTT run_state.json."""
+    """Prefer CONTRACT status.json; fall back to legacy run_state.json sidecar."""
     for name in ("status.json", "run_state.json"):
         path = run_dir / name
         if not path.exists():

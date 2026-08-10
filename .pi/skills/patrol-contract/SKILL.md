@@ -1,6 +1,6 @@
 ---
 name: patrol-contract
-description: Help projects satisfy the patrol experiment contract so Pi/patrol can operate them without GTT.
+description: Help projects satisfy the patrol experiment contract so Pi/patrol can operate them.
 ---
 
 # patrol Contract skill
@@ -12,7 +12,7 @@ Help the user make any experiment repo operable by this lab.
 Project root must contain `patrol.project.yaml` and a launch command that writes:
 
 - `runs/<run_id>/metrics.jsonl` with the primary metric field
-- preferably `train.log` and `status.json` (GTT uses `run_state.json` instead; monitor still reads both)
+- preferably `train.log` and `status.json` (monitor also reads legacy `run_state.json` sidecars)
 
 Full spec: `docs/CONTRACT.md`. Template: `examples/toy_project/`.
 
@@ -24,7 +24,7 @@ Full spec: `docs/CONTRACT.md`. Template: `examples/toy_project/`.
 4. Do **not** hand-author a campaign YAML for patrol — after NL plan approve, patrol freezes executable config into `session.json` `spec` and builds `CampaignSpec` in memory (`adapter: generic`).
 5. Validate with a **dry** session:
    ```bash
-   ./scripts/patrol.sh supervise start --text "监督 <project_root>，干跑，提高 <metric>" --project-root <path>
+   ./scripts/patrol.sh supervise start --text "Supervise <project_root>, dry-run, improve <metric>" --project-root <path>
    # human review → then:
    ./scripts/patrol.sh plan approve --session <id>
    ./scripts/patrol.sh run tick --session <id> --no-pi

@@ -144,14 +144,14 @@ patrol attach --session <id> --run-dir /path/to/runs/<run_id>
 
 ---
 
-## 附录：GTT 适配器（已移除）
+## 附录：适配器与 sidecar 状态
 
-历史版本支持 `adapter: gtt`（GTTWorkspace managed registry）。当前版本 **仅支持 `generic`**；若内部 CampaignSpec 指定 `adapter: gtt` 将报错。迁移：为项目添加 `patrol.project.yaml` + `metrics.jsonl` 契约，使用 NL session / `patrol supervise` 路径。
+当前版本 **仅支持 `adapter: generic`**（配合 `patrol.project.yaml` + `metrics.jsonl`）。其它 `adapter` 值会在加载 CampaignSpec 时报错。请使用 NL session / `patrol supervise` 路径。
 
-GTT `run_state.json` 与 `status.json` 语义对照（只读兼容 monitor）：
+Monitor 优先读 CONTRACT 的 `status.json`；若缺失则回退只读兼容 **legacy sidecar** `run_state.json`（字段 `status`）：
 
-| GTT status | patrol 语义 |
-|------------|----------|
+| sidecar `status` | patrol 语义 |
+|------------------|-------------|
 | `completed` | done |
 | `failed` / `aborted` | failed |
 | `running` | running |

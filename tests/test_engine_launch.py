@@ -101,7 +101,7 @@ def test_engine_tick_dry_launch(tmp_path: Path, monkeypatch):
     assert (run_dir / "run_manifest.json").exists()
 
 
-def test_load_campaign_rejects_gtt(tmp_path: Path):
+def test_load_campaign_rejects_non_generic(tmp_path: Path):
     path = tmp_path / "bad.yaml"
     path.write_text("name: x\nadapter: gtt\n", encoding="utf-8")
     from patrol.campaign import load_campaign

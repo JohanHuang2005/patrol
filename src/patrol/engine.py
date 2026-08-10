@@ -41,12 +41,10 @@ class Engine:
     def _make_adapter(self, spec: CampaignSpec) -> ExperimentAdapter:
         if spec.adapter in ("generic", "", None):
             return GenericAdapter(spec)
-        if spec.adapter == "gtt":
-            raise ValueError(
-                "adapter=gtt removed; use generic + patrol.project.yaml "
-                "(see docs/CONTRACT.md appendix)"
-            )
-        raise ValueError(f"unknown adapter: {spec.adapter} (use generic)")
+        raise ValueError(
+            f"unsupported adapter={spec.adapter!r}; only generic is supported "
+            "(see docs/CONTRACT.md)"
+        )
 
     def _resolve_run_dir(self, rec: RunRecord) -> str | None:
         resolve = getattr(self.adapter, "resolve_missing_run_dir", None)

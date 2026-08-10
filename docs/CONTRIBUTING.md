@@ -29,7 +29,7 @@ Built-in skills are auto-discovered from `src/patrol/skills/*/skill.py`.
 Customers keep their own skill packages (same `skill.py` shape) **outside** this repo:
 
 ```text
-~/.patrol/skills/my-occ-tune/
+~/.patrol/skills/my-tune/
   skill.py          # required — class name ends with Skill
   SKILL.md          # optional — for humans / outer agents
   defaults.py       # optional
@@ -44,10 +44,10 @@ Discovery roots (merged; **external same-name overrides built-in**):
 ```bash
 export PATROL_SKILL_PATHS=$HOME/my-skills
 ./scripts/patrol.sh skills
-./scripts/patrol.sh supervise start --skill my-occ-tune \
-  --text "用我的 my-occ-tune 监督 /path/to/project，优化 eval_return、comfort、energy"
+./scripts/patrol.sh supervise start --skill my-tune \
+  --text "Use my-tune to supervise /path/to/project, optimize score, val_acc"
 # or
-./scripts/patrol.sh --skill-path $HOME/my-skills supervise start --skill my-occ-tune --text "…"
+./scripts/patrol.sh --skill-path $HOME/my-skills supervise start --skill my-tune --text "…"
 ```
 
 Chat phrasing the outer agent understands: skill 名 + 项目路径 + 一个或多个指标（第一个为主指标）。

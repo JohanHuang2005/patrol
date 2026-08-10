@@ -241,7 +241,7 @@ def campaign_spec_from_dict(raw: dict[str, Any]) -> CampaignSpec:
     if adapter not in ("generic", "", None):
         raise ValueError(
             f"unsupported adapter={adapter!r}; only generic is supported "
-            "(see docs/CONTRACT.md appendix for removed GTT adapter)"
+            "(see docs/CONTRACT.md)"
         )
     hardware = HardwareConfig.from_dict(_as_dict(raw.get("hardware")))
     sanity_bounds = _parse_sanity_bounds(raw.get("sanity_bounds"))

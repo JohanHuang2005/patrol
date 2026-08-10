@@ -13,6 +13,7 @@ Executable plugin: `src/patrol/skills/download/skill.py`
 |------|------|
 | `scp` | `scp` 整文件到 `user@host:path`（常见：笔记本反向隧道后的 `127.0.0.1:2222`） |
 | `mock` / `copy` | 仅在服务器内拷贝，冒烟用（**不**等于已到笔记本桌面） |
+| `watch` | **不传输**；读 `/proc` 里打开 `src` 的进程 **fd 偏移** 作为传输进度（百分比/速率/ETA） |
 
 ## 人审字段（尽量少）
 

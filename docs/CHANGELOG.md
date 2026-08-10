@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Replace built-in `upload`/CRUP with lean `download` skill (`scp` | `mock` | `copy`); see `docs/DOWNLOAD.md`
+- Replace built-in `upload` skill with lean `download` (`scp` | `mock` | `copy`); see `docs/DOWNLOAD.md`
 
 ## 1.6.0 — 2026-08-07 (v1 final)
 
@@ -10,8 +10,8 @@ Open-source **patrol** release (final of the v1 line).
 
 - Product rename to **patrol** (package, CLI, skills, Pi tools, GitHub repo)
 - Project contract: `patrol.project.yaml` + `PATROL_*` only
-- Built-in `upload` skill with CRUP (later replaced by `download` in Unreleased)
-- Chat-first UX via `.cursor/skills/patrol-caller`; local clone `~/projects/patrol`
+- Built-in `upload` skill (later replaced by `download` in Unreleased)
+- Chat-first UX via `.cursor/skills/patrol-caller`
 - Configurable write deny-list: `PATROL_FORBIDDEN_WRITE_PREFIXES`
 - CI (pytest 3.10/3.12); queue-depth unit test works without `nvidia-smi`
 - Community docs under `docs/`

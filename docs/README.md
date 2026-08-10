@@ -1,44 +1,45 @@
-# Docs — 按需求选读
+# Docs — pick by role
 
-从仓库根 [README.md](../README.md) 进来后，按角色选文档：
+Entry points: [English README](../README.md) · [中文 README](../README.zh-CN.md).  
+Topic docs below are bilingual / progressively English.
 
-## 用户（监督实验）
+## Users (supervise experiments)
 
-| 文档 | 什么时候读 |
-|------|------------|
-| [../README.md](../README.md) | **总入口**：安装、聊天三意图、客户 skill、产物说明 |
-| [DEPLOY.md](DEPLOY.md) | 装机、GPU、daemon、环境变量、records 清理 |
-| [CONTRACT.md](CONTRACT.md) | 给**实验项目**加 `patrol.project.yaml`，让训练写出 `metrics.jsonl` |
-| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 没卡、enqueue 拒绝、Pi 超时、resume |
-| [DOWNLOAD.md](DOWNLOAD.md) | 服务器文件拉到本地桌面（scp / mock） |
-| [templates/](templates/) | 长任务自然语言模板（cifar / etth1 / pendulum / occupancy） |
+| Doc | When |
+|-----|------|
+| [../README.md](../README.md) / [../README.zh-CN.md](../README.zh-CN.md) | **Main entry**: install, chat three intents, skills, artifacts |
+| [DEPLOY.md](DEPLOY.md) | Install, GPU, daemon, env vars, records cleanup |
+| [CONTRACT.md](CONTRACT.md) | Add `patrol.project.yaml` so training writes `metrics.jsonl` |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | No GPU, enqueue rejected, Pi timeout, resume |
+| [DOWNLOAD.md](DOWNLOAD.md) | Pull server files to desktop (`scp` / mock) |
+| [templates/](templates/) | Long-task NL templates (cifar / etth1 / pendulum / occupancy) |
 
-**外层聊天**：仓库 [`.cursor/skills/patrol-caller`](../.cursor/skills/patrol-caller/SKILL.md)（start / report / stop）。  
-你日常只看 **`report.md`**；JSON 是引擎内部状态。
+**Outer chat**: [`.cursor/skills/patrol-caller`](../.cursor/skills/patrol-caller/SKILL.md) (`start` / `report` / `stop`).  
+Day to day, read **`report.md`**; JSON is engine state.
 
-## 客户（写自己的 skill）
+## Customers (write your own skill)
 
-| 文档 | 什么时候读 |
-|------|------------|
-| [CONTRIBUTING.md](CONTRIBUTING.md) § Customer / external skills | 目录形态、`PATROL_SKILL_PATHS`、`--skill` |
-| [../examples/external_skill_stub/](../examples/external_skill_stub/) | 可运行的最小插件模板 |
-| [../src/patrol/skills/experiment/SKILL.md](../src/patrol/skills/experiment/SKILL.md) | 内置实验 skill 行为参考 |
-| [../src/patrol/skills/download/SKILL.md](../src/patrol/skills/download/SKILL.md) | 内置下载 skill 参考 |
+| Doc | When |
+|-----|------|
+| [CONTRIBUTING.md](CONTRIBUTING.md) § Customer / external skills | Layout, `PATROL_SKILL_PATHS`, `--skill` |
+| [../examples/external_skill_stub/](../examples/external_skill_stub/) | Runnable minimal plugin |
+| [../src/patrol/skills/experiment/SKILL.md](../src/patrol/skills/experiment/SKILL.md) | Built-in experiment skill |
+| [../src/patrol/skills/download/SKILL.md](../src/patrol/skills/download/SKILL.md) | Built-in download skill |
 
-话术示例：「用我的 `occ-tune` skill 监督某项目，优化指标 a、b、c」。
+Example phrasing: “Use my `my-tune` skill to supervise a project, optimize metrics a, b, c”.
 
-## 贡献者 / 架构
+## Contributors / architecture
 
-| 文档 | 什么时候读 |
-|------|------------|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 分层、guardrails、审计链、skill 多根发现 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 给本仓库加内置 skill、改 CLI/records 时要同步哪些文件 |
-| [CHANGELOG.md](CHANGELOG.md) | 版本记录 |
-| [SECURITY.md](SECURITY.md) / [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 安全与行为准则 |
+| Doc | When |
+|-----|------|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, guardrails, audit chain, skill discovery |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Add built-in skills; keep CLI/records docs in sync |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
+| [SECURITY.md](SECURITY.md) / [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Security & conduct |
 
-**内层 Pi**：[`.pi/skills/patrol-ops`](../.pi/skills/patrol-ops/SKILL.md)。
+**Inner Pi**: [`.pi/skills/patrol-ops`](../.pi/skills/patrol-ops/SKILL.md).
 
-## 术语
+## Terms
 
-一次**监督任务** = 一个 session（`records/<session_id>/`）。  
-用户主产物：`report.md`。引擎 SSOT：`session.json` + `runtime.json`（debug 另有完整 `journal.jsonl` / `debug/`）。
+One **supervision task** = one session (`records/<session_id>/`).  
+User artifact: `report.md`. Engine SSOT: `session.json` + `runtime.json` (debug adds full `journal.jsonl` / `debug/`).

@@ -12,6 +12,7 @@
 |------|------|
 | `scp` | 从服务器 `src` 推到 `user@host:path`（整文件一次） |
 | `mock` / `copy` | 仅在服务器内拷贝，冒烟用（**不等于**已到笔记本桌面） |
+| `watch` | 不传输；用读进程 fd 偏移报告传输进度（配合 Cursor 拖拽） |
 
 ## 反向隧道示例
 
@@ -50,4 +51,4 @@ ssh -N -R 2222:127.0.0.1:22 YOUR_JUMP_OR_SERVER
 pytest -q tests/test_download.py tests/test_plan_smoke.py::test_plan_download_flow
 ```
 
-> 旧的 `upload` / CRUP 路径已移除；请改用 `download`。
+> 旧的 `upload` 路径已移除；请改用 `download`。

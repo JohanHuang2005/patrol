@@ -1,6 +1,6 @@
 {
   "defaultProvider": "local-llm",
-  "defaultModel": "localllm-big",
+  "defaultModel": "local-model",
   "defaultThinkingLevel": "off",
   "enableInstallTelemetry": false,
   "quietStartup": false,
@@ -17,8 +17,7 @@
     "baseDelayMs": 2000
   },
   "enabledModels": [
-    "gpt-5.4-mini",
-    "localllm-big"
+    "local-model"
   ],
   "packages": [
     "npm:pi-autoresearch"

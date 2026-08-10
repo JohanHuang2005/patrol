@@ -177,7 +177,7 @@ def test_token_usage_record_and_dedupe(tmp_path: Path):
     rows = [
         {
             "ts": "2026-07-30T01:00:00.000Z",
-            "model": "localllm-big",
+            "model": "local-model",
             "provider": "local-llm",
             "input": 100,
             "output": 20,
