@@ -55,6 +55,29 @@ def generate_report(store: SessionStore) -> dict[str, str]:
             ]
     if plan:
         for ref in plan.skills:
+            obj = (ref.config or {}).get("objective") or {}
+            secs = obj.get("secondary_metrics") or []
+            src = (ref.config or {}).get("skill_source")
+            if src or secs:
+                lines += ["## Skill binding", ""]
+                lines.append(f"- skill: `{ref.name}`")
+                if src:
+                    lines.append(f"- source: `{src}`")
+                if obj.get("primary_metric"):
+                    lines.append(
+                        f"- primary_metric: `{obj.get('primary_metric')}` "
+                        f"(higher_is_better={obj.get('higher_is_better')})"
+                    )
+                if secs:
+                    lines.append("- secondary_metrics:")
+                    for s in secs:
+                        if isinstance(s, dict):
+                            lines.append(
+                                f"  - `{s.get('name')}` (higher_is_better={s.get('higher_is_better')})"
+                            )
+                        else:
+                            lines.append(f"  - `{s}`")
+                lines.append("")
             lines.append(get_skill(ref.name).report_section(store, ref))
             lines.append("")
 
@@ -62,62 +85,72 @@ def generate_report(store: SessionStore) -> dict[str, str]:
     if brief:
         lines += ["## Brief", brief, ""]
 
-    # Compact journal digests for progress / config / think
-    trials = list(iter_journal(store.dir, kinds={"trial"}))
-    progresses = list(iter_journal(store.dir, kinds={"run_progress"}))
-    thinks = list(iter_journal(store.dir, kinds={"think"}))
-    revises = list(iter_journal(store.dir, kinds={"spec_revise"}))
+    revises: list = []
+    n_events = 0
+    if store.is_debug:
+        trials = list(iter_journal(store.dir, kinds={"trial"}))
+        progresses = list(iter_journal(store.dir, kinds={"run_progress"}))
+        thinks = list(iter_journal(store.dir, kinds={"think"}))
+        revises = list(iter_journal(store.dir, kinds={"spec_revise"}))
 
-    lines += ["## Progress (run_progress deltas)", ""]
-    if not progresses:
-        lines.append("_No run_progress events yet._")
+        lines += ["## Progress (run_progress deltas)", ""]
+        if not progresses:
+            lines.append("_No run_progress events yet._")
+        else:
+            for row in progresses[-20:]:
+                deltas = row.get("deltas") or []
+                lines.append(
+                    f"- `{row.get('ts_cst')}` launched={row.get('launched_runs')} "
+                    f"queue={row.get('queue_len')} deltas={len(deltas)}"
+                )
+                for d in deltas[:8]:
+                    lines.append(f"  - `{json.dumps(d, ensure_ascii=False)}`")
+        lines.append("")
+
+        lines += ["## Config changes (spec_revise)", ""]
+        if not revises:
+            lines.append("_None._")
+        else:
+            for row in revises[-20:]:
+                lines.append(f"- `{row.get('ts_cst')}` {row.get('summary') or row.get('change_kind')}")
+        lines.append("")
+
+        lines += ["## Trials (enqueue decisions)", ""]
+        if not trials:
+            lines.append("_None._")
+        else:
+            for row in trials[-30:]:
+                lines.append(
+                    f"- `{row.get('ts_cst')}` action={row.get('action')} "
+                    f"reason={row.get('reason')} child={row.get('child_run_id')}"
+                )
+        lines.append("")
+
+        lines += ["## Compressed think", ""]
+        if not thinks:
+            lines.append("_None._")
+        else:
+            for row in thinks[-10:]:
+                summary = str(row.get("summary") or "")[:400]
+                lines.append(f"- `{row.get('ts_cst')}` {summary}")
+        lines.append("")
+
+        n_events = count_events(store.dir)
+        lines += [
+            "## Audit (debug)",
+            f"- journal_events: {n_events} (`{journal_path(store.dir)}`)",
+            f"- runtime: `{store.runtime_path}`",
+            f"- session: `{store.session_path}`",
+            "",
+        ]
     else:
-        for row in progresses[-20:]:
-            deltas = row.get("deltas") or []
-            lines.append(
-                f"- `{row.get('ts_cst')}` launched={row.get('launched_runs')} "
-                f"queue={row.get('queue_len')} deltas={len(deltas)}"
-            )
-            for d in deltas[:8]:
-                lines.append(f"  - `{json.dumps(d, ensure_ascii=False)}`")
-    lines.append("")
-
-    lines += ["## Config changes (spec_revise)", ""]
-    if not revises:
-        lines.append("_None._")
-    else:
-        for row in revises[-20:]:
-            lines.append(f"- `{row.get('ts_cst')}` {row.get('summary') or row.get('change_kind')}")
-    lines.append("")
-
-    lines += ["## Trials (enqueue decisions)", ""]
-    if not trials:
-        lines.append("_None._")
-    else:
-        for row in trials[-30:]:
-            lines.append(
-                f"- `{row.get('ts_cst')}` action={row.get('action')} "
-                f"reason={row.get('reason')} child={row.get('child_run_id')}"
-            )
-    lines.append("")
-
-    lines += ["## Compressed think", ""]
-    if not thinks:
-        lines.append("_None._")
-    else:
-        for row in thinks[-10:]:
-            summary = str(row.get("summary") or "")[:400]
-            lines.append(f"- `{row.get('ts_cst')}` {summary}")
-    lines.append("")
-
-    n_events = count_events(store.dir)
-    lines += [
-        "## Audit",
-        f"- journal_events: {n_events} (`{journal_path(store.dir)}`)",
-        f"- runtime: `{store.runtime_path}`",
-        f"- session: `{store.session_path}`",
-        "",
-    ]
+        lines += [
+            "## Notes",
+            "- Primary user artifact: this `report.md`.",
+            "- Daemon state stays in `session.json` / `runtime.json` (internal).",
+            "- For journal / audit trails, create the session with `--records-mode debug`.",
+            "",
+        ]
 
     md = "\n".join(lines)
     store.report_path.write_text(md, encoding="utf-8")
@@ -154,6 +187,11 @@ def _maybe_write_canvas(store: SessionStore, goal: str, status: str, n_events: i
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in store.session_id)[:60]
     path = dest_dir / f"patrol-session-{safe}.canvas.tsx"
     goal_lit = json.dumps(goal[:120], ensure_ascii=False)
+    rows = [["report.md", json.dumps(str(store.report_path))]]
+    if store.is_debug:
+        rows.append(["journal.jsonl", json.dumps(str(journal_path(store.dir)))])
+        rows.append(["session.json", json.dumps(str(store.session_path))])
+    rows_lit = json.dumps(rows)
     body = f'''import {{ H1, Stack, Stat, Grid, Text, Table }} from "cursor/canvas";
 
 export default function PatrolSessionReport() {{
@@ -170,11 +208,7 @@ export default function PatrolSessionReport() {{
       <Text tone="secondary">generated {format_cst()}</Text>
       <Table
         headers={{["artifact", "path"]}}
-        rows={{[
-          ["report.md", {json.dumps(str(store.report_path))}],
-          ["journal.jsonl", {json.dumps(str(journal_path(store.dir)))}],
-          ["session.json", {json.dumps(str(store.session_path))}],
-        ]}}
+        rows={{{rows_lit}}}
       />
     </Stack>
   );

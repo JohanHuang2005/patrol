@@ -1,5 +1,19 @@
 # Troubleshooting
 
+> 用户总入口：[../README.md](../README.md)。本文是**出问题时**查。  
+> 装机 / GPU 默认策略：[DEPLOY.md](DEPLOY.md)。契约写错：[CONTRACT.md](CONTRACT.md)。
+
+## 我该看哪个文件？
+
+| 症状 | 先看 |
+|------|------|
+| 进度 / 指标 | `supervise report` → **`report.md`** |
+| 没卡 / packing | 报告里的 GPU 摘要；必要时 `--records-mode debug` |
+| enqueue 被拒 | 报告 / debug 的 skip reason；whitelist 是否已批准 |
+| 要完整审计 | 用 debug 模式重开 session，再看 `journal.jsonl` / `debug/` |
+
+普通用户**不必**打开 `session.json`。
+
 ## Run stuck at `await_gpu`
 
 **Symptom**: `patrol supervise report` / ops digest shows `next=await_gpu`, `launched_runs=0`, note `no idle GPU` / `no packable GPU in allowlist`.

@@ -20,7 +20,8 @@ from patrol.runtime import (
 )
 from patrol.schedule import set_interval
 from patrol.session import SessionStore
-from patrol.skills import list_skills
+from patrol.skills import configure_skill_paths, list_skills
+from patrol.skills.discovery import skill_source
 
 
 def project_root() -> Path:
@@ -37,6 +38,13 @@ def build_parser() -> argparse.ArgumentParser:
         prog="patrol",
         description="patrol — NL plan → human approve → skill runtime (no legacy campaign CLI).",
     )
+    p.add_argument(
+        "--skill-path",
+        action="append",
+        default=[],
+        dest="global_skill_paths",
+        help="Extra directory of customer skills (repeatable; also PATROL_SKILL_PATHS / ~/.patrol/skills)",
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
     # NOTE: top-level commands include enqueue, update-hardware, attach, …
 
@@ -46,6 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
     ps = plan_sub.add_parser("start", help="Draft a plan from natural language")
     ps.add_argument("--text", required=True)
     ps.add_argument("--skill", action="append", dest="skills", default=None)
+    ps.add_argument("--skill-path", action="append", default=[], dest="skill_paths")
     ps.add_argument("--project-root", default=None)
     ps.add_argument("--workdir", default=None)
     ps.add_argument(
@@ -68,6 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
     pg.add_argument("--full", action="store_true", help="Return complete plan JSON and plan_md")
 
     sub.add_parser("skills", help="List available skills")
+    # Note: use global --skill-path before subcommand, e.g. patrol --skill-path DIR skills
+
 
     run_p = sub.add_parser("run", help="Run an approved session")
     run_sub = run_p.add_subparsers(dest="run_cmd", required=True)
@@ -158,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     ss = sup_sub.add_parser("start", help="Draft plan, print review fields, optionally approve+daemon")
     ss.add_argument("--text", required=True)
     ss.add_argument("--skill", action="append", dest="skills", default=None)
+    ss.add_argument("--skill-path", action="append", default=[], dest="skill_paths")
     ss.add_argument("--project-root", default=None)
     ss.add_argument("--workdir", default=None)
     ss.add_argument("--records-mode", choices=["normal", "debug"], default=None)
@@ -194,10 +206,17 @@ def _open_session(root: Path, session_id: str) -> SessionStore:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = project_root()
+    paths = list(getattr(args, "global_skill_paths", None) or []) + list(
+        getattr(args, "skill_paths", None) or []
+    )
+    if paths:
+        configure_skill_paths(paths)
 
     if args.cmd == "skills":
         for info in list_skills():
-            print(f"{info.name}\t{info.title}\t{info.description}")
+            src = info.source or skill_source(info.name) or "-"
+            caps = ",".join(info.capabilities or []) or "-"
+            print(f"{info.name}\t{info.title}\t{src}\t{caps}\t{info.description}")
         return 0
 
     if args.cmd == "plan":
@@ -463,18 +482,30 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
             records_mode=args.records_mode,
         )
         plan = store.load_plan()
-        review = {}
+        review: dict = {}
+        skill_rows: list[dict] = []
         if plan:
             for ref in plan.skills:
+                skill_rows.append(
+                    {
+                        "name": ref.name,
+                        "source": ref.config.get("skill_source") or skill_source(ref.name) or "",
+                    }
+                )
                 if ref.config.get("project_root") is not None or ref.config.get("whitelist") is not None:
+                    obj = ref.config.get("objective") or {}
                     review = {
                         "project_root": ref.config.get("project_root"),
-                        "objective": ref.config.get("objective"),
+                        "objective": obj,
+                        "secondary_metrics": obj.get("secondary_metrics") or [],
                         "whitelist": ref.config.get("whitelist"),
                         "seed": ref.config.get("seed"),
                         "gpus": ref.config.get("gpus"),
+                        "skill": ref.name,
+                        "skill_source": ref.config.get("skill_source") or skill_source(ref.name) or "",
                     }
                     break
+        plan_summary = _short_plan_summary(review, skill_rows, store.session_id)
         out: dict = {
             "ok": True,
             "intent": "start",
@@ -482,14 +513,18 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
             "dir": str(store.dir),
             "records_mode": store.records_mode,
             "status": "drafting",
-            "plan_md": store.render_plan_md(),
+            "skills": skill_rows,
+            "plan_summary": plan_summary,
             "review_required": review,
             "hint": (
-                "STOP for human review of objective/whitelist/seed/gpus/project_root. "
-                "After confirmation, re-run with --approve --daemon "
+                "STOP for human review of skill/objective/whitelist/seed/gpus/project_root. "
+                "Show plan_summary (short). After confirmation, re-run with --approve --daemon "
                 "(or: patrol plan approve && patrol run start)."
             ),
         }
+        # Full plan_md only in debug — normal callers use plan_summary.
+        if store.is_debug:
+            out["plan_md"] = store.render_plan_md()
         if args.approve:
             plan_approve(store)
             out["status"] = "approved"
@@ -529,6 +564,33 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
         return 0
 
     return 1
+
+
+def _short_plan_summary(review: dict, skill_rows: list[dict], session_id: str) -> str:
+    """Compact human-facing plan for outer agents (avoid dumping full plan_md)."""
+    lines = [f"session: {session_id}"]
+    if skill_rows:
+        for s in skill_rows:
+            src = s.get("source") or "-"
+            lines.append(f"skill: {s.get('name')} ({src})")
+    if not review:
+        lines.append("(no experiment review fields yet)")
+        return "\n".join(lines)
+    obj = review.get("objective") or {}
+    lines.append(f"project_root: {review.get('project_root')}")
+    lines.append(
+        f"primary_metric: {obj.get('primary_metric')} "
+        f"(higher_is_better={obj.get('higher_is_better')})"
+    )
+    secs = review.get("secondary_metrics") or obj.get("secondary_metrics") or []
+    if secs:
+        names = [s.get("name") if isinstance(s, dict) else s for s in secs]
+        lines.append(f"secondary_metrics: {names}")
+    lines.append(f"whitelist: {review.get('whitelist')}")
+    seed = review.get("seed") or {}
+    lines.append(f"seed: slug={seed.get('slug')} seed={seed.get('seed')}")
+    lines.append(f"gpus: {review.get('gpus')}")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

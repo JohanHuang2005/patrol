@@ -64,7 +64,7 @@ class ExperimentSkill:
         root_path = _resolve_project(patrol_root, project_root)
         contract = _load_contract(root_path)
 
-        metric, higher, metric_reason = _propose_objective(nl, contract)
+        metric, higher, secondary, metric_reason = _propose_objective(nl, contract)
         project_whitelist = list(contract.get("whitelist") or [])
         whitelist, wl_reason = _propose_whitelist(nl, project_whitelist)
         seed, seed_reason = _propose_seed(nl, contract)
@@ -76,13 +76,17 @@ class ExperimentSkill:
         patrol = dict(DEFAULT_PATROL)
         sanity_bounds = sanity_bounds_for_yaml()
 
+        objective: dict[str, Any] = {
+            "primary_metric": metric,
+            "higher_is_better": higher,
+        }
+        if secondary:
+            objective["secondary_metrics"] = secondary
+
         return {
             "project_root": project_root,
             "adapter": "generic",
-            "objective": {
-                "primary_metric": metric,
-                "higher_is_better": higher,
-            },
+            "objective": objective,
             "gpus": gpus,
             "whitelist": whitelist,
             "project_whitelist_full": project_whitelist,
@@ -355,8 +359,35 @@ def _guess_project_root(nl: str, patrol_root: Path) -> str | None:
     return None
 
 
-def _propose_objective(nl: str, contract: dict[str, Any]) -> tuple[str, bool, str]:
+def _propose_objective(
+    nl: str, contract: dict[str, Any]
+) -> tuple[str, bool, list[dict[str, Any]], str]:
+    """Return primary metric, direction, optional secondary_metrics, and reason."""
     text = nl.lower()
+    named = _extract_named_metrics(nl, contract)
+    secondary: list[dict[str, Any]] = []
+
+    def _hib_for(name: str, default: bool = True) -> bool:
+        low = name.lower()
+        if any(x in low for x in ("mse", "loss", "error", "mae", "rmse", "能耗", "energy_cost")):
+            return False
+        if "越低越好" in nl or "minimize" in text or "降低" in nl:
+            if name == (named[0] if named else ""):
+                return False
+        return default
+
+    if named:
+        primary = named[0]
+        higher = _hib_for(primary, bool(contract.get("higher_is_better", True)))
+        if "越低越好" in nl or "minimize" in text:
+            higher = False
+        if "越高越好" in nl or "maximize" in text or "提高" in nl or "提升" in nl:
+            higher = True
+        for m in named[1:]:
+            secondary.append({"name": m, "higher_is_better": _hib_for(m)})
+        reason = f"NL named metrics primary={primary} secondary={[s['name'] for s in secondary]}"
+        return primary, higher, secondary, reason
+
     if contract.get("primary_metric"):
         metric = str(contract["primary_metric"])
         higher = bool(contract.get("higher_is_better", True))
@@ -364,16 +395,85 @@ def _propose_objective(nl: str, contract: dict[str, Any]) -> tuple[str, bool, st
             higher = False
         if "越高越好" in nl or "maximize" in text or "提高" in nl or "提升" in nl:
             higher = True
-        return metric, higher, f"from patrol.project.yaml primary_metric={metric}"
+        return metric, higher, [], f"from patrol.project.yaml primary_metric={metric}"
     if "val_mse" in text or ("mse" in text and "val" in text):
-        return "val_mse", False, "NL mentioned val_mse / mse"
+        return "val_mse", False, [], "NL mentioned val_mse / mse"
     if "val_acc" in text or "accuracy" in text or "准确率" in text:
-        return "val_acc", True, "NL mentioned accuracy"
+        return "val_acc", True, [], "NL mentioned accuracy"
     if "eval_return" in text or "回报" in text:
-        return "eval_return", True, "NL mentioned eval_return"
+        return "eval_return", True, [], "NL mentioned eval_return"
     if "越低越好" in nl or "minimize" in text:
-        return "score", False, "NL said minimize; default metric=score"
-    return "score", True, "default score (higher better); confirm in plan"
+        return "score", False, [], "NL said minimize; default metric=score"
+    return "score", True, [], "default score (higher better); confirm in plan"
+
+
+def _extract_named_metrics(nl: str, contract: dict[str, Any]) -> list[str]:
+    """Pick metric tokens mentioned after 优化/optimize, or known contract-like names in NL."""
+    import re
+
+    known: list[str] = []
+    if contract.get("primary_metric"):
+        known.append(str(contract["primary_metric"]))
+    # Common metric identifiers appearing as bare tokens
+    candidates = [
+        "eval_return",
+        "val_acc",
+        "val_mse",
+        "score",
+        "accuracy",
+        "loss",
+        "energy",
+        "comfort",
+        "reward",
+    ]
+    for c in candidates:
+        if c not in known:
+            known.append(c)
+
+    found: list[str] = []
+    # Explicit list after 优化 / optimize
+    m = re.search(
+        r"(?:优化|optimize|maximi[sz]e|minimi[sz]e|提高|提升|降低)\s*[:：]?\s*(.+?)(?:[;；。\n]|$)",
+        nl,
+        flags=re.I,
+    )
+    blob = m.group(1) if m else nl
+    # Split on common separators
+    parts = re.split(r"[,，、/\s]+|(?:\s+和\s+)|(?:\s+与\s+)|(?:\s+and\s+)", blob)
+    for part in parts:
+        token = part.strip().strip("`\"'")
+        if not token or len(token) > 64:
+            continue
+        # Prefer exact known names
+        low = token.lower().replace("-", "_")
+        for k in known:
+            if k.lower() == low or k.lower().replace(".", "_") == low:
+                if k not in found:
+                    found.append(k)
+                break
+        else:
+            # Snake / dotted identifier that looks like a metric
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{1,62}", token) and (
+                "_" in token or "." in token or token.lower() in known
+            ):
+                if token not in found:
+                    found.append(token)
+    # Also scan full NL for known metrics not yet collected
+    low_nl = nl.lower()
+    for k in known:
+        if k.lower() in low_nl and k not in found:
+            # Only add if user likely named it (not just contract default scan of whole NL without 优化)
+            if any(w in nl for w in ("优化", "optimize", "指标", "metric")) or k.lower() in low_nl.split():
+                if f"`{k}`" in nl or k in nl or k.lower() in low_nl:
+                    # Avoid auto-adding contract primary unless clearly present as a word
+                    if re.search(rf"(?<![A-Za-z0-9_]){re.escape(k)}(?![A-Za-z0-9_])", nl, flags=re.I):
+                        found.append(k)
+    # Dedupe preserving order
+    out: list[str] = []
+    for x in found:
+        if x not in out:
+            out.append(x)
+    return out
 
 
 def _propose_whitelist(nl: str, project_whitelist: list[str]) -> tuple[list[str], str]:

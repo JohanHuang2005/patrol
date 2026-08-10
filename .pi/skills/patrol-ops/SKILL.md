@@ -5,7 +5,11 @@ description: patrol NL session tools for Pi — plan, approve, run, enqueue, rep
 
 # patrol ops (Pi)
 
+> 外层用户请用 [patrol-caller](../../.cursor/skills/patrol-caller/SKILL.md)（start/report/stop）。总入口：[../../README.md](../../README.md)。
+
 **Outer agents (Cursor/Codex/Claude):** use project skill `.cursor/skills/patrol-caller` with intents `start` / `report` / `stop` only. This `patrol-ops` skill is the **inner** Pi patrol/ops surface.
+
+Sessions may bind **built-in** skills (`experiment`, `upload`) or **customer** skills discovered via `PATROL_SKILL_PATHS` / `--skill-path` / `~/.patrol/skills/`. Respect the frozen `spec` for whichever skill was approved.
 
 Supported tools:
 
@@ -13,32 +17,28 @@ Supported tools:
 - Patrol (post-approve): `patrol_enqueue` / `patrol_update_hardware` / `patrol_report` / `patrol_plan_get`（只读契约）
 - Other: `patrol_run_tick` / `patrol_skills`
 
-Flow: draft plan → **show human the whitelist/objective/seed** → approve → tick/daemon.
+Flow: draft plan → **show human a short review** (skill source / whitelist / objective / seed) → approve → tick/daemon.
 
 One **supervision task** = one session under `records/<session_id>/`
-(`session.json` + `runtime.json` + `journal.jsonl`; progress via `patrol_report` / `report.md`).
+(`session.json` + `runtime.json`; progress via `patrol_report` / `report.md`). Journal detail is **debug-only**.
 
 ## Explore / patrol
 
-- **Read `explore_history` in the briefing** before enqueue: prior trial overrides / `effective` configs, primary metric, Δ vs baseline, outcome, and hypothesis.
-- Prefer `patrol_enqueue` **from `explore_history.global_best`** (or baseline if best is still baseline). `await_pi` is a nudge, not a requirement to fork a worse parent.
-- Do **not** repeat override sets that already failed or regressed vs baseline; interpret knobs relative to `baseline.effective`.
-- **Aim to beat baseline / global best** on the primary metric (higher or lower per objective).
-- If ops digest lists `direction_exhausted`, **change knobs/logic** — do not keep tweaking the same key set. Skip reason `direction_exhausted` means ≥3 consecutive regressions on that direction.
-- Avoid absurd values (e.g. `batch_size=70000`); sanity bounds reject them (`sanity_bounds:…`).
+- **Read `explore_history` in the briefing** before enqueue when present.
+- Prefer enqueue from a strong parent (often `global_best` or baseline), but choose based on evidence — not a hard rule.
+- Do **not** repeat override sets that already failed or regressed vs baseline.
+- **Aim to beat baseline / global best** on the primary metric; secondary metrics are for context/reporting.
+- If ops digest lists `direction_exhausted`, change knobs/logic.
+- Avoid absurd values; sanity bounds may reject them.
 - **After approve, human-reviewed fields are immutable** (`whitelist`, `objective`, `gpus`, `seed`, `project_root`). Do **not** call `patrol_plan_revise` on patrol.
-- **Config exploration MUST use `patrol_enqueue`** (whitelist overrides only) — never shell-edit training configs, never expand whitelist mid-run.
-- If a knob is missing from the approved whitelist, stay within whitelist or ask the human to start a **new session** (re-approve). Do not revise an approved plan.
-- Enqueue when `queue_len < queue_capacity` (ops digest). Backpressure when full — wait for launch/completion.
-- New enqueue from the same parent replaces its **pending queued** siblings (latest hypothesis wins).
+- **Config exploration MUST use `patrol_enqueue`** (whitelist overrides only).
+- If a knob is missing from the approved whitelist, stay within whitelist or ask the human to start a **new session**.
+- Enqueue when `queue_len < queue_capacity`. Backpressure when full.
 - Do not call `patrol_run_tick` with `pi=true` from inside a Pi patrol (recursion).
 
 ## GPU packing (adaptive)
 
-- Default `max_jobs_per_gpu=1` (one job per card) for the first wave so you can observe steady `used_gpu_memory_mb`.
-- Ops digest includes `hardware`, `gpu_table`, `packable_gpus`, and per-running-run `used_gpu_memory_mb`.
-- After stable samples: call `patrol_update_hardware` with `launch_reserve_mb ≈ need_mb * 1.2–1.5`, then raise `max_jobs_per_gpu` (or set `null` for memory-only packing). Tune `idle_min_free_mb` if needed.
-- Empty `gpus` means any idle card available to this Linux user. Cards with **other users'** compute apps are auto-excluded.
-- `gpu N` in NL is a preferred/restricted subset — still excluded if another user occupies that card.
+- Default first wave is often one job per GPU; after observing memory, `patrol_update_hardware` may raise packing.
+- Empty `gpus` means any idle card available to this Linux user. Other users' cards are excluded.
 
 Do **not** use removed paths (`patrol tick --campaign`, `run.sh campaigns/…`, MCP server, `start_long_campaigns.sh`).

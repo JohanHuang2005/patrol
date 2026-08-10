@@ -7,11 +7,14 @@ description: >
 
 # Upload skill
 
+> 用户总入口：[../../../README.md](../../../README.md) · 操作说明：[docs/UPLOAD_CRUP.md](../../../docs/UPLOAD_CRUP.md)  
+> 外层三意图：[`.cursor/skills/patrol-caller`](../../../.cursor/skills/patrol-caller/SKILL.md)
+
 Executable plugin: `src/patrol/skills/upload/skill.py`
 
 Protocol: **CRUP** (Chunked Reliable Upload Protocol) in `protocol.py` + `transport.py`.
 
-外层入口：`.cursor/skills/patrol-caller`（start / report / stop）。可执行配置写入 `session.json` 的 `draft_spec`/`spec.upload`。
+外层入口：`.cursor/skills/patrol-caller`（start / report / stop）。可执行配置写入 `session.json` 的 `draft_spec`/`spec.upload`。日常看 `report.md`。
 
 ## Modes
 

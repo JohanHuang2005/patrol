@@ -1,5 +1,7 @@
 # Deploy
 
+> 用户总入口：[../README.md](../README.md)。本文是**装机与运维**：安装、supervise 流程、GPU、环境变量、records。
+
 ## Install
 
 ```bash
@@ -7,13 +9,16 @@ python3 -m pip install -e .
 python3 -m pip install -e ".[dev]"   # optional tests
 pytest -q
 
+# Outer chat skill (recommended)
+ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.cursor/skills/patrol-caller
+
 # Optional Pi local config (gitignored — copy examples first)
 cp .pi/agent/models.example.json .pi/agent/models.json
 cp .pi/agent/trust.example.json .pi/agent/trust.json
 # edit models.json baseUrl / trust.json keys to your machine
 ```
 
-Primary UX is chat → `patrol-caller` skill → plan review → daemon (see README).
+Primary UX is chat → `patrol-caller` skill → short plan review → daemon (see README).
 `scripts/` only contains `patrol.sh` and `pi.sh`.
 
 ## 术语
@@ -21,6 +26,7 @@ Primary UX is chat → `patrol-caller` skill → plan review → daemon (see REA
 - **监督任务** = 一个 session（`records/<session_id>/`）
 - **session.json `spec`** = 批准后冻结的可执行契约（Engine 内存消费；普通模式不落盘 campaign yaml）
 - **外层三意图** = `start` / `report` / `stop`（见 `.cursor/skills/patrol-caller`）
+- **用户主产物** = `report.md`（不要把 JSON 当日常界面）
 
 ## Flow（推荐：外层 Caller）
 
@@ -28,11 +34,21 @@ Primary UX is chat → `patrol-caller` skill → plan review → daemon (see REA
 
 ```bash
 ./scripts/patrol.sh supervise start --text "监督 examples/toy_project，干跑，提高 score"
-# 展示 review_required 后人确认，再：
+# 展示 plan_summary / review_required 后人确认，再：
 ./scripts/patrol.sh supervise start --text "…" --approve --daemon
 ./scripts/patrol.sh supervise report --session <id>   # 或设 PATROL_ACTIVE_SESSION
 ./scripts/patrol.sh supervise stop --session <id>
 ```
+
+带客户 skill：
+
+```bash
+./scripts/patrol.sh --skill-path ~/.patrol/skills skills
+./scripts/patrol.sh supervise start --skill my-occ-tune \
+  --text "用我的 my-occ-tune 监督 /path/to/project，优化 eval_return、comfort"
+```
+
+详见 [README § 接上客户自有 skill](../README.md#接上客户自有-skill) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 内层 Pi（patrol / 值班）
 
@@ -95,11 +111,24 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_GPU_OWNER_USER` | 「本人」用户名，用于剔除他人进程占用的卡 |
 | `PATROL_GPU_ALLOW_OTHER_USER` | `1` 时不因他人进程剔除卡（不推荐） |
 | `PATROL_MAX_QUEUE_DEPTH` | 排队深度上限，超出则 enqueue 背压 |
-| `PATROL_RECORDS_MODE` | 创建 session 时钉死：`normal`（默认）或 `debug`（写 `debug/` 全量审计）；取代 `PATROL_VERBOSE_RECORDS` |
+| `PATROL_RECORDS_MODE` | 创建 session 时钉死：`normal`（默认）或 `debug`；取代 `PATROL_VERBOSE_RECORDS` |
+| `PATROL_SKILL_PATHS` | 客户 skill 搜索根（`:` 分隔） |
 | `PATROL_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
 | `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
+
+## Records：用户看什么
+
+| 模式 | 你看什么 | 落盘 |
+|------|----------|------|
+| **normal**（默认） | 主要 `report.md` | 最小 `session.json` + `runtime.json`；少量 `trial`/`spec_revise`；无 `debug/` |
+| **debug** | 报告 + 审计 | 完整 `journal.jsonl`、`debug/`（ticks、briefings、token…） |
+
+```bash
+./scripts/patrol.sh supervise start --records-mode debug --text "…"
+# 或: PATROL_RECORDS_MODE=debug
+```
 
 ## Records 清理
 
@@ -111,7 +140,6 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 
 默认不删除 `status=running` 的 session；可裁剪过大的 `patrol.log` / `debug/patrol.log` 与旧 briefing。
 
-普通模式主文件：`session.json`、`runtime.json`、`journal.jsonl`、按需 `report.md`。  
 **不兼容**旧布局（`plan.json` / `meta.json` / `state.json` / `events.jsonl` 等）；历史 `records/` 可整删。
 
 ## Patrol 边界
@@ -126,28 +154,32 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 ```
 src/patrol/          package (CLI, runtime, skills, guardrails)
 tests/
-docs/             ARCHITECTURE, DEPLOY, CONTRACT, TROUBLESHOOTING, templates/
-examples/         sample projects with patrol.project.yaml
+docs/             见 docs/README.md
+examples/         sample projects + external_skill_stub
 scripts/patrol.sh    CLI（含 supervise start|report|stop）
 scripts/pi.sh     Pi chat（内层值班）
 .cursor/skills/   patrol-caller（外层三意图）
 .pi/ + pi/        Pi agent + patrol-ops
-records/          监督任务运行时目录 (gitignored)；Pi 对话日志在 records/sessions/
+records/          监督任务运行时目录 (gitignored)
 LICENSE           MIT
 ```
 
 ## Skills
 
-- Outer caller doc: `.cursor/skills/patrol-caller/SKILL.md`
+- Outer caller: `.cursor/skills/patrol-caller/SKILL.md`
 - Inner Pi ops: `.pi/skills/patrol-ops/SKILL.md`
-- Code plugins: `src/patrol/skills/<name>/skill.py` + `SKILL.md`
+- Built-in plugins: `src/patrol/skills/<name>/skill.py` + `SKILL.md`
+- Customer plugins: `~/.patrol/skills/` / `PATROL_SKILL_PATHS` / `--skill-path`（见 CONTRIBUTING）
 
 ## 文档索引
+
+完整路由表：[README.md](../README.md) · [docs/README.md](README.md)
 
 | 文档 | 内容 |
 |------|------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 架构与审计链 |
 | [CONTRACT.md](CONTRACT.md) | 项目契约 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见问题 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 内置 / 客户 skill |
 | [templates/](templates/) | cifar / etth1 / pendulum / occupancy NL 模板 |
 | [../.cursor/skills/patrol-caller/SKILL.md](../.cursor/skills/patrol-caller/SKILL.md) | 外层三意图 |

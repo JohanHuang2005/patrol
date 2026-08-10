@@ -1,5 +1,9 @@
 # CRUP 可断点续传上传 — 操作说明
 
+> 用户总入口：[../README.md](../README.md) · 装机：[DEPLOY.md](DEPLOY.md) · skill 说明：[../src/patrol/skills/upload/SKILL.md](../src/patrol/skills/upload/SKILL.md)
+
+聊天里可说：「用 upload skill 把某大文件续传到某主机」。日常进度看 `report.md`。
+
 ## 协议摘要
 
 **CRUP**（Chunked Reliable Upload Protocol）是 upload skill 的 `mode=resumable` 实现：

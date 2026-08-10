@@ -8,10 +8,13 @@ description: >
 
 # Experiment skill
 
+> 用户总入口：[../../../README.md](../../../README.md) · 外层三意图：[`.cursor/skills/patrol-caller`](../../../.cursor/skills/patrol-caller/SKILL.md)  
+> 实验项目契约：[docs/CONTRACT.md](../../../docs/CONTRACT.md) · 想写自己的 skill：[docs/CONTRIBUTING.md](../../../docs/CONTRIBUTING.md)
+
 Executable plugin: `src/patrol/skills/experiment/skill.py`  
 Policy defaults: `src/patrol/skills/experiment/defaults.py`
 
-外层入口见仓库 `.cursor/skills/patrol-caller`（start / report / stop）。本文件描述 **内层** experiment 插件行为。
+本文件描述 **内置** experiment 插件行为（客户 skill 可参考同构实现）。日常监督请用聊天 start/report/stop，看 `report.md`。
 
 ## When to use
 

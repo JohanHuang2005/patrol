@@ -36,7 +36,10 @@ def append_event(
     event_type: str = "message",
     meta: dict[str, Any] | None = None,
 ) -> None:
+    """Lifecycle/think notes — journal only in debug records_mode."""
     meta = meta or {}
+    if not store.is_debug:
+        return
     summary = content if len(content) <= 500 else content[:500] + "…"
 
     if event_type == "briefing":
@@ -64,7 +67,7 @@ def append_event(
             },
         )
 
-    if store.is_debug and len(content) > 2000:
+    if len(content) > 2000:
         blob_name = f"{int(time.time() * 1000)}_{event_type}_{role}.txt"
         blob_path = store.ensure_subdir("debug") / "transcript_blobs" / blob_name
         blob_path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,27 +75,17 @@ def append_event(
 
 
 def archive_text(store: SessionStore, name: str, content: str) -> Path:
-    """Write a full side artifact only in debug mode; always journal a short think/lifecycle note."""
-    if store.is_debug:
-        path = store.ensure_subdir("debug") / "think" / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-        append_event(
-            store,
-            role="system",
-            content=f"archived {name} ({len(content)} chars)",
-            event_type="archive",
-            meta={"path": str(path), "bytes": len(content.encode("utf-8"))},
-        )
-        return path
-    append_journal(
-        store.dir,
-        kind="think",
-        payload={
-            "role": "system",
-            "summary": f"archived {name} ({len(content)} chars) [not persisted in normal mode]",
-            "name": name,
-            "bytes": len(content.encode("utf-8")),
-        },
+    """Write a full side artifact only in debug mode."""
+    if not store.is_debug:
+        return store.dir
+    path = store.ensure_subdir("debug") / "think" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    append_event(
+        store,
+        role="system",
+        content=f"archived {name} ({len(content)} chars)",
+        event_type="archive",
+        meta={"path": str(path), "bytes": len(content.encode("utf-8"))},
     )
-    return store.journal_path
+    return path

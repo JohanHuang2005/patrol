@@ -23,6 +23,8 @@ class SkillInfo:
     keywords: list[str] = field(default_factory=list)
     # Declares what the skill provides so agent code can find it without name coupling.
     capabilities: list[str] = field(default_factory=list)
+    # Filesystem path of the skill package (built-in or external); filled by registry.
+    source: str = ""
 
 
 @dataclass

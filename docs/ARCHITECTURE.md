@@ -1,10 +1,16 @@
 # patrol Architecture
 
+> 用户总入口：[../README.md](../README.md)。本文面向**理解内部结构**的读者；日常监督实验不必先读完。
+
 ## Overview
 
 patrol 将 **自然语言计划 → 人工批准 → 周期性值班 → 审计报告** 串成一条监督任务（session）流水线。一次监督任务对应 `records/<session_id>/` 目录。
 
 外层（Cursor / Codex / Claude）经 `.cursor/skills/patrol-caller` 使用三意图 **start / report / stop**；可执行契约冻结在 `session.json` 的 `spec`，Engine 内存构造 `CampaignSpec`（普通模式不写 campaign yaml）。
+
+Skill 发现：内置 `src/patrol/skills/*/skill.py` + 外部根（`PATROL_SKILL_PATHS`、`~/.patrol/skills/`、CLI `--skill-path`）。同名外部 skill **覆盖**内置。`supervise start --skill NAME` 可显式绑定。`objective.secondary_metrics` 仅展示/briefing；排序仍用 primary。
+
+Records：用户日常看 `report.md`。`normal` 仍写最小 `session.json`/`runtime.json`，journal 仅保留少量 `trial`/`spec_revise`；完整 `journal.jsonl` / `debug/` 仅 `records_mode=debug`。
 
 ## Layer diagram
 

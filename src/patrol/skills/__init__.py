@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from patrol.skills.base import (
@@ -13,12 +14,23 @@ from patrol.skills.base import (
     SkillInfo,
     score_skill_match,
 )
-from patrol.skills.discovery import discover_skill_instances
+from patrol.skills.discovery import (
+    all_skill_sources,
+    discover_skill_instances,
+    set_extra_skill_roots,
+    skill_source,
+)
 
 if TYPE_CHECKING:
     from patrol.session import Plan, SkillRef
 
 _REGISTRY: dict[str, Skill] | None = None
+
+
+def configure_skill_paths(paths: list[Path] | list[str] | None) -> None:
+    """Apply CLI ``--skill-path`` roots and force registry rebuild."""
+    set_extra_skill_roots([Path(p) for p in (paths or [])])
+    reset_registry()
 
 
 def _build_registry() -> dict[str, Skill]:
@@ -47,7 +59,21 @@ def get_skill(name: str) -> Skill:
 
 
 def list_skills() -> list[SkillInfo]:
-    return [s.describe() for s in get_registry().values()]
+    sources = all_skill_sources()
+    out: list[SkillInfo] = []
+    for name, skill in sorted(get_registry().items()):
+        info = skill.describe()
+        out.append(
+            SkillInfo(
+                name=info.name,
+                title=info.title,
+                description=info.description,
+                keywords=list(info.keywords or []),
+                capabilities=list(info.capabilities or []),
+                source=sources.get(name, info.source or ""),
+            )
+        )
+    return out
 
 
 def skills_with_capability(capability: str) -> list[str]:
@@ -86,6 +112,10 @@ def suggest_skills(nl: str, *, top_k: int = 2) -> list[tuple[str, float]]:
     for name, skill in get_registry().items():
         info = skill.describe()
         score = score_skill_match(info, nl)
+        # Boost explicit "用我的 <name> skill" / "use skill <name>" mentions.
+        low = nl.lower()
+        if name.lower() in low and ("skill" in low or "用我的" in nl or "使用" in nl):
+            score = max(score, 0.9)
         scored.append((name, score))
     scored.sort(key=lambda x: x[1], reverse=True)
     picked = [x for x in scored if x[1] > 0][:top_k]
@@ -105,5 +135,8 @@ def draft_skill_configs(nl: str, skill_names: list[str], ctx: dict[str, Any] | N
     for name in skill_names:
         skill = get_skill(name)
         cfg = skill.draft_config(nl, ctx)
+        src = skill_source(name)
+        if src:
+            cfg.setdefault("skill_source", src)
         out.append({"name": name, "config": cfg})
     return out

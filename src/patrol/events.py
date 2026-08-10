@@ -1,4 +1,8 @@
-"""Session journal (journal.jsonl) — incremental lifecycle / trial / progress / think."""
+"""Session journal (journal.jsonl) — incremental lifecycle / trial / progress / think.
+
+In ``records_mode=normal``, journal writes are skipped (engine keeps session.json /
+runtime.json). Full journal is written only in ``debug`` mode.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +11,13 @@ import time
 from pathlib import Path
 from typing import Any
 
+from patrol.records_mode import is_debug_mode
 from patrol.timefmt import format_cst, format_iso_cst
 
-# Normal-mode whitelist (debug may still use these kinds plus debug-only sinks).
+# Written even in normal mode (small operational audit for explore / config).
+ALWAYS_JOURNAL_KINDS = frozenset({"trial", "spec_revise"})
+
+# Debug-mode whitelist of journal kinds (includes always-kinds).
 JOURNAL_KINDS = frozenset(
     {
         "lifecycle",
@@ -29,6 +37,31 @@ def journal_path(session_dir: Path) -> Path:
 events_path = journal_path
 
 
+def session_records_mode(session_dir: Path) -> str:
+    """Read pinned records_mode from session.json (default normal)."""
+    path = session_dir / "session.json"
+    if not path.is_file():
+        return "normal"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "normal"
+    if isinstance(data, dict):
+        mode = data.get("records_mode")
+        if not mode and isinstance(data.get("meta"), dict):
+            mode = data["meta"].get("records_mode")
+        if mode:
+            return str(mode).strip().lower() or "normal"
+    return "normal"
+
+
+def journal_enabled(session_dir: Path, *, kind: str | None = None) -> bool:
+    """Fat journal kinds are debug-only; trial/spec_revise always allowed."""
+    if kind in ALWAYS_JOURNAL_KINDS:
+        return True
+    return is_debug_mode(session_records_mode(session_dir))
+
+
 def append_event(
     session_dir: Path,
     *,
@@ -36,7 +69,9 @@ def append_event(
     payload: dict[str, Any] | None = None,
     ts: float | None = None,
 ) -> None:
-    """Append one journal event. Prefer JOURNAL_KINDS for normal sessions."""
+    """Append one journal event. Verbose kinds no-op in normal records_mode."""
+    if not journal_enabled(session_dir, kind=kind):
+        return
     ts = float(ts if ts is not None else time.time())
     row: dict[str, Any] = {
         "ts": ts,
