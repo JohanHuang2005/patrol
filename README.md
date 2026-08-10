@@ -18,7 +18,7 @@
 | **把我的训练项目接上 patrol** | [docs/CONTRACT.md](docs/CONTRACT.md)（`patrol.project.yaml` + metrics） |
 | **安装、GPU、daemon、环境变量** | [docs/DEPLOY.md](docs/DEPLOY.md) |
 | **用我自己写的 skill**（「用我的 X 监督 Y，优化 a,b,c」） | [接上客户 skill](#接上客户自有-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
-| **大文件断点续传** | [docs/UPLOAD_CRUP.md](docs/UPLOAD_CRUP.md) |
+| **把服务器文件下到桌面** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **卡住了 / enqueue 被拒 / 没 GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **长任务怎么跟 Agent 说话** | [docs/templates/](docs/templates/) |
 | **搞懂内部怎么分层** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
@@ -66,7 +66,7 @@ ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.codex/skills/patrol-caller
 
 ## 接上客户自有 skill
 
-内置 `experiment` / `upload` 是参考实现。你也可以挂自己的 skill（目录里有 `skill.py`），然后说：
+内置 `experiment` / `download` 是参考实现。你也可以挂自己的 skill（目录里有 `skill.py`），然后说：
 
 > 用我的 `occ-tune` skill，监督 `/path/to/project`，优化 `eval_return`、comfort、energy
 
@@ -100,7 +100,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 | 时序 | `examples/etth1_forecast` | 降低 `val_mse` |
 | 世界模型 | `examples/pendulum_world_model` | 白名单探索 |
 | 外部 skill 模板 | `examples/external_skill_stub` | 客户插件最小样例 |
-| 大文件续传 | `upload` skill | [UPLOAD_CRUP.md](docs/UPLOAD_CRUP.md) |
+| 服务器→桌面 | `download` skill | [DOWNLOAD.md](docs/DOWNLOAD.md) |
 
 把你自己的实验接进来：先满足 [CONTRACT.md](docs/CONTRACT.md)。
 

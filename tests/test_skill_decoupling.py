@@ -6,7 +6,7 @@ from pathlib import Path
 
 from patrol.campaign import HardwareConfig, load_campaign
 from patrol.skills import get_registry, plan_skill_ref, reset_registry, skills_with_capability
-from patrol.skills.base import CAP_CAMPAIGN, CAP_PROJECT_ROOT, CAP_UPLOAD
+from patrol.skills.base import CAP_CAMPAIGN, CAP_DOWNLOAD, CAP_PROJECT_ROOT
 from patrol.skills.experiment.defaults import DEFAULT_HARDWARE, DEFAULT_SANITY
 from patrol.skills.experiment.skill import ExperimentSkill, _guess_project_root, materialize_campaign
 from patrol.session import Plan, SessionStore, SkillRef
@@ -16,13 +16,14 @@ def test_auto_discovers_builtin_skills():
     reset_registry()
     reg = get_registry()
     assert "experiment" in reg
-    assert "upload" in reg
+    assert "download" in reg
+    assert "upload" not in reg
 
 
 def test_capabilities_declared():
     assert "experiment" in skills_with_capability(CAP_CAMPAIGN)
     assert "experiment" in skills_with_capability(CAP_PROJECT_ROOT)
-    assert "upload" in skills_with_capability(CAP_UPLOAD)
+    assert "download" in skills_with_capability(CAP_DOWNLOAD)
 
 
 def test_plan_skill_ref_by_capability():

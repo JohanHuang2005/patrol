@@ -9,7 +9,7 @@ description: patrol NL session tools for Pi — plan, approve, run, enqueue, rep
 
 **Outer agents (Cursor/Codex/Claude):** use project skill `.cursor/skills/patrol-caller` with intents `start` / `report` / `stop` only. This `patrol-ops` skill is the **inner** Pi patrol/ops surface.
 
-Sessions may bind **built-in** skills (`experiment`, `upload`) or **customer** skills discovered via `PATROL_SKILL_PATHS` / `--skill-path` / `~/.patrol/skills/`. Respect the frozen `spec` for whichever skill was approved.
+Sessions may bind **built-in** skills (`experiment`, `download`) or **customer** skills discovered via `PATROL_SKILL_PATHS` / `--skill-path` / `~/.patrol/skills/`. Respect the frozen `spec` for whichever skill was approved.
 
 Supported tools:
 

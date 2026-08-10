@@ -238,7 +238,7 @@ class Plan:
                     f"- **hardware**: `{s.config.get('hardware')}`",
                     f"- **explore**: `{s.config.get('explore')}`",
                 ]
-            elif s.config.get("src") is not None or s.name == "upload":
+            elif s.config.get("src") is not None or s.name in ("download", "upload"):
                 lines += [
                     "",
                     f"- **src**: `{s.config.get('src')}`",
@@ -523,7 +523,7 @@ class SessionStore:
             }
         )
         # Keep frozen spec in sync when still drafting (clear) or when skills names change.
-        # After approve, runtime skill state (e.g. CRUP acked_bytes/phase) must update `spec`
+        # After approve, runtime skill state (e.g. download last_status) must update `spec`
         # because load_plan prefers frozen spec over draft_spec.
         if doc.get("status") == "drafting":
             doc["spec"] = {}

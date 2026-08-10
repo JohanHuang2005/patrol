@@ -8,7 +8,7 @@ from typing import Any
 
 from patrol.session import Plan, SessionMeta, SessionStore, SkillRef
 from patrol.skills import draft_skill_configs, get_skill, list_skills, plan_skill_ref, suggest_skills
-from patrol.skills.base import CAP_CAMPAIGN, CAP_PROJECT_ROOT, CAP_UPLOAD, apply_nl_schedule_hints
+from patrol.skills.base import CAP_CAMPAIGN, CAP_DOWNLOAD, CAP_PROJECT_ROOT, apply_nl_schedule_hints
 from patrol.defaults import apply_nl_budget_hints, propose_campaign_budgets
 from patrol.transcript import append_event
 from patrol.changes import record_change
@@ -294,10 +294,10 @@ def plan_get_for_cli(store: SessionStore, *, full: bool = False) -> dict[str, An
 def _default_success_criteria(text: str, skill_names: list[str]) -> str:
     from patrol.skills import skills_with_capability
 
-    upload_names = set(skills_with_capability(CAP_UPLOAD))
+    download_names = set(skills_with_capability(CAP_DOWNLOAD))
     campaign_names = set(skills_with_capability(CAP_CAMPAIGN))
-    if upload_names.intersection(skill_names):
-        return "每次周期成功将指定文件传到目标位置并通过校验；失败可重试并缩短巡检间隔。"
+    if download_names.intersection(skill_names):
+        return "每次周期成功将服务器源文件拉到目标位置并通过校验；失败可重试并缩短巡检间隔。"
     if campaign_names.intersection(skill_names):
         return "在预算内提升计划目标指标（或降低误差）；记录全部探索决策与对话。"
     return text.strip()[:300] or "完成用户描述的周期任务并留下可审计记录。"

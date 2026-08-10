@@ -10,7 +10,7 @@
 | [DEPLOY.md](DEPLOY.md) | 装机、GPU、daemon、环境变量、records 清理 |
 | [CONTRACT.md](CONTRACT.md) | 给**实验项目**加 `patrol.project.yaml`，让训练写出 `metrics.jsonl` |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 没卡、enqueue 拒绝、Pi 超时、resume |
-| [UPLOAD_CRUP.md](UPLOAD_CRUP.md) | 大文件断点续传 |
+| [DOWNLOAD.md](DOWNLOAD.md) | 服务器文件拉到本地桌面（scp / mock） |
 | [templates/](templates/) | 长任务自然语言模板（cifar / etth1 / pendulum / occupancy） |
 
 **外层聊天**：仓库 [`.cursor/skills/patrol-caller`](../.cursor/skills/patrol-caller/SKILL.md)（start / report / stop）。  
@@ -23,7 +23,7 @@
 | [CONTRIBUTING.md](CONTRIBUTING.md) § Customer / external skills | 目录形态、`PATROL_SKILL_PATHS`、`--skill` |
 | [../examples/external_skill_stub/](../examples/external_skill_stub/) | 可运行的最小插件模板 |
 | [../src/patrol/skills/experiment/SKILL.md](../src/patrol/skills/experiment/SKILL.md) | 内置实验 skill 行为参考 |
-| [../src/patrol/skills/upload/SKILL.md](../src/patrol/skills/upload/SKILL.md) | 内置上传 skill 参考 |
+| [../src/patrol/skills/download/SKILL.md](../src/patrol/skills/download/SKILL.md) | 内置下载 skill 参考 |
 
 话术示例：「用我的 `occ-tune` skill 监督某项目，优化指标 a、b、c」。
 

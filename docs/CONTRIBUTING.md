@@ -15,7 +15,7 @@ daily surface. Users should read `report.md`, not JSON dumps.
 ### Built-in (this repo)
 
 1. Create `src/patrol/skills/<name>/skill.py` — implement hooks in `skills/base.py`
-2. Declare `capabilities` on `SkillInfo` (e.g. `project_root`, `campaign`, `upload`)
+2. Declare `capabilities` on `SkillInfo` (e.g. `project_root`, `campaign`, `download`)
 3. Put device/task policy defaults in the skill package (e.g. `defaults.py`), not in `src/patrol/*.py`
 4. Add `SKILL.md` — short doc (documentation only; not loaded at runtime)
 5. Add a test under `tests/`
@@ -53,7 +53,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 Chat phrasing the outer agent understands: skill 名 + 项目路径 + 一个或多个指标（第一个为主指标）。
 
 See [`examples/external_skill_stub/`](../examples/external_skill_stub/) for a minimal template.  
-Built-in references: [`experiment/SKILL.md`](../src/patrol/skills/experiment/SKILL.md), [`upload/SKILL.md`](../src/patrol/skills/upload/SKILL.md).
+Built-in references: [`experiment/SKILL.md`](../src/patrol/skills/experiment/SKILL.md), [`download/SKILL.md`](../src/patrol/skills/download/SKILL.md).
 
 ### Config ownership
 
@@ -74,7 +74,7 @@ Changing records layout, skill discovery, or outer CLI surface? Update at least:
 
 - Root [`README.md`](../README.md)（用户路由表）
 - [`docs/README.md`](README.md)、`ARCHITECTURE.md`、`DEPLOY.md`、`CONTRACT.md`、`TROUBLESHOOTING.md`
-- `docs/UPLOAD_CRUP.md` when upload/CRUP behavior changes
+- `docs/DOWNLOAD.md` when download skill behavior changes
 - `.cursor/skills/patrol-caller/SKILL.md`（外层）
 - `.pi/skills/patrol-ops/SKILL.md` / `patrol-contract/SKILL.md`（内层）
 - `src/patrol/skills/*/SKILL.md` when skill config shape changes

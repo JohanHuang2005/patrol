@@ -2,7 +2,7 @@
 name: patrol-caller
 description: >
   Outer Caller Skill for patrol. Use when a human asks in natural language to
-  start, report on, or stop a supervised experiment / upload session via
+  start, report on, or stop a supervised experiment / download session via
   Cursor, Codex, or Claude. Maps human intent to three commands only:
   start, report, stop. Supports customer skills via --skill / --skill-path.
   Do not expose the full patrol CLI tree to the human.

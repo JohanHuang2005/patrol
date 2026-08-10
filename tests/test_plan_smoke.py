@@ -13,12 +13,13 @@ from patrol.skills import list_skills, suggest_skills
 def test_skills_registered():
     names = {s.name for s in list_skills()}
     assert "experiment" in names
-    assert "upload" in names
+    assert "download" in names
+    assert "upload" not in names
     assert (Path(__file__).resolve().parents[1] / "src/patrol/skills/experiment/SKILL.md").exists()
 
 
-def test_suggest_upload():
-    assert suggest_skills("每隔一小时上传文件到服务器")[0][0] == "upload"
+def test_suggest_download():
+    assert suggest_skills("把服务器上的模型下载到桌面 scp")[0][0] == "download"
 
 
 def test_suggest_experiment():
@@ -58,7 +59,7 @@ def test_experiment_plan_proposes_whitelist(tmp_path: Path):
     assert not (store.dir / "meta.json").exists()
 
 
-def test_plan_upload_flow(tmp_path: Path):
+def test_plan_download_flow(tmp_path: Path):
     root = tmp_path
     (root / "scripts").mkdir()
     (root / "scripts" / "patrol.sh").write_text("#!/bin/bash\n", encoding="utf-8")
@@ -70,13 +71,13 @@ def test_plan_upload_flow(tmp_path: Path):
 
     store = plan_start(
         root,
-        f"每 5 分钟把 {src} 上传到 {dest}/ ，本地 mock",
-        skills=["upload"],
+        f"每 5 分钟把 {src} 下载到 {dest}/ ，本地 mock",
+        skills=["download"],
     )
-    plan_revise(store, f"改成每 2 分钟上传 {src} 到 {dest}/")
+    plan_revise(store, f"改成每 2 分钟下载 {src} 到 {dest}/")
     plan_approve(store)
     result = run_session_tick(store, invoke_pi=False)
-    assert any(a.get("ok") for a in result["actions"] if a.get("action") == "upload_once")
+    assert any(a.get("ok") for a in result["actions"] if a.get("action") == "download_once")
     assert (dest / "payload.txt").exists()
     out = generate_report(store)
     assert Path(out["report_md"]).exists()

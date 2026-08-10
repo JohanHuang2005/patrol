@@ -16,6 +16,9 @@ DEFAULT_POLICY = {
     "stalled": 0.33,
     "failed": 0.5,
     "plateau": 0.75,
+    "download_failed": 0.5,
+    "download_ok": 1.5,
+    # Legacy aliases from pre-download upload skill.
     "upload_failed": 0.5,
     "upload_ok": 1.5,
     "quiet": 1.25,

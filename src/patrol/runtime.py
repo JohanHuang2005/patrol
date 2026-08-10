@@ -101,7 +101,7 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
         live_ref = next((s for s in (latest.skills if latest else []) if s.name == ref.name), ref)
         actions = skill.on_tick(store, live_ref)
         all_actions.extend(actions)
-        # reload again — on_tick may persist config updates (e.g. upload last_status)
+        # reload again — on_tick may persist config updates (e.g. download last_status)
         latest2 = store.load_plan()
         live_ref2 = next((s for s in (latest2.skills if latest2 else []) if s.name == ref.name), live_ref)
         all_triggers.extend(skill.triggers(store, live_ref2))

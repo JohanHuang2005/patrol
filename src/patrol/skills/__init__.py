@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from patrol.skills.base import (
     CAP_CAMPAIGN,
+    CAP_DOWNLOAD,
     CAP_EXPLORE,
     CAP_PROJECT_ROOT,
     CAP_UPLOAD,
@@ -53,6 +54,8 @@ def reset_registry() -> None:
 
 def get_skill(name: str) -> Skill:
     reg = get_registry()
+    if name == "upload":
+        raise KeyError("skill 'upload' was renamed to 'download'; use --skills download")
     if name not in reg:
         raise KeyError(f"unknown skill: {name}; available={sorted(reg)}")
     return reg[name]
@@ -97,10 +100,14 @@ def plan_skill_ref(plan: Plan | None, capability: str) -> SkillRef | None:
             CAP_PROJECT_ROOT: "experiment",
             CAP_CAMPAIGN: "experiment",
             CAP_EXPLORE: "experiment",
-            CAP_UPLOAD: "upload",
+            CAP_DOWNLOAD: "download",
+            CAP_UPLOAD: "download",
         }.get(capability)
         if fallback:
             names = {fallback}
+        # Short-term: callers still asking for "upload" get download.
+        if capability == "upload" and not names:
+            names = {"download"}
     for ref in plan.skills:
         if ref.name in names:
             return ref

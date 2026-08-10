@@ -12,7 +12,9 @@ if TYPE_CHECKING:
 CAP_PROJECT_ROOT = "project_root"
 CAP_CAMPAIGN = "campaign"
 CAP_EXPLORE = "explore_supervision"
-CAP_UPLOAD = "upload"
+CAP_DOWNLOAD = "download"
+# Alias for older plans/docs; prefer CAP_DOWNLOAD.
+CAP_UPLOAD = CAP_DOWNLOAD
 
 
 @dataclass
