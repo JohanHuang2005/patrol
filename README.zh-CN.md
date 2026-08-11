@@ -23,12 +23,12 @@
 | **5 分钟跑通**（玩具项目干跑） | 下方 [快速开始](#快速开始) |
 | **把我的训练项目接上 patrol** | [docs/CONTRACT.md](docs/CONTRACT.md)（`patrol.project.yaml` + metrics） |
 | **安装、GPU、daemon、环境变量** | [docs/DEPLOY.md](docs/DEPLOY.md) |
-| **用我自己写的 skill** | [接上客户自有 skill](#接上客户自有-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **用我自己写的 skill** | [接上客户自有 skill](#接上客户自有-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **把服务器文件下到桌面** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **卡住了 / enqueue 被拒 / 没 GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **长任务怎么跟 Agent 说话** | [docs/templates/](docs/templates/) |
 | **搞懂内部怎么分层** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| **给本仓库提 PR / 加内置 skill** | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **给本仓库提 PR / 加内置 skill** | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **文档总索引** | [docs/README.md](docs/README.md) |
 
 日常你只需要看 **报告**（`report.md`）。排障再开 `--records-mode debug`。
@@ -94,7 +94,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
   --text "用我的 my-tune 监督 … 优化 a,b,c"
 ```
 
-最小模板：[examples/external_skill_stub](examples/external_skill_stub/)。协议与发布说明：[CONTRIBUTING.md](CONTRIBUTING.md)。
+最小模板：[examples/external_skill_stub](examples/external_skill_stub/)。协议与发布说明：[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)。
 
 多指标时：第一个作主指标（排序用），其余进 `secondary_metrics`（报告里展示）。
 
@@ -156,4 +156,4 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 - 部署与运维细节 → [docs/DEPLOY.md](docs/DEPLOY.md)  
 - 契约与 overrides 怎么接到训练脚本 → [docs/CONTRACT.md](docs/CONTRACT.md)  
 - 排障 → [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)  
-- 贡献 / 安全 → [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- 贡献 / 安全 → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) · [docs/SECURITY.md](docs/SECURITY.md) · [docs/CHANGELOG.md](docs/CHANGELOG.md)

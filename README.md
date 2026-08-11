@@ -23,12 +23,12 @@ Start here, then jump:
 | **5-minute smoke** (toy dry-run) | [Quick start](#quick-start) below |
 | **Wire your training project** | [docs/CONTRACT.md](docs/CONTRACT.md) (`patrol.project.yaml` + metrics) |
 | **Install, GPU, daemon, env vars** | [docs/DEPLOY.md](docs/DEPLOY.md) |
-| **Use your own skill** | [Bring your own skill](#bring-your-own-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **Use your own skill** | [Bring your own skill](#bring-your-own-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **Pull server files to your desktop** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **Stuck / enqueue rejected / no GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **Long-task chat templates** | [docs/templates/](docs/templates/) |
 | **How layers fit together** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| **PR / add a built-in skill** | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| **PR / add a built-in skill** | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **Docs index** | [docs/README.md](docs/README.md) |
 
 Day to day, read **`report.md`**. Open `--records-mode debug` only when debugging.
@@ -94,7 +94,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
   --text "Use my-tune to supervise … optimize a,b,c"
 ```
 
-Minimal template: [examples/external_skill_stub](examples/external_skill_stub/). Protocol: [CONTRIBUTING.md](CONTRIBUTING.md).
+Minimal template: [examples/external_skill_stub](examples/external_skill_stub/). Protocol: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 With multiple metrics, the first is primary (ranking); the rest are `secondary_metrics` (shown in reports).
 
@@ -156,4 +156,4 @@ One supervision = one `records/<session_id>/`:
 - Deploy & ops → [docs/DEPLOY.md](docs/DEPLOY.md)  
 - Contract & overrides → [docs/CONTRACT.md](docs/CONTRACT.md)  
 - Troubleshooting → [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)  
-- Contributing / security → [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- Contributing / security → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) · [docs/SECURITY.md](docs/SECURITY.md) · [docs/CHANGELOG.md](docs/CHANGELOG.md)
