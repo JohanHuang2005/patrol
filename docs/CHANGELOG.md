@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.9.0 — 2026-08-10
+## 2.2.0 — 2026-08-10
 
 Public open-source polish after the v1 line.
 
@@ -11,21 +11,23 @@ Public open-source polish after the v1 line.
 - Tip sanitization: neutralize lab / internal naming in docs, configs, and surface errors
 - `download` skill: `watch` mode for Cursor-drag progress via `/proc` fd offset
 
-Git tag: `v1.9` · Package: `1.9.0`
+Git tag: `v2.2` · Package: `2.2.0`
 
-## 1.8.0 — 2026-08-10
+## 2.1.0 — 2026-08-10
 
 - Replace built-in `upload` skill with lean `download` (`scp` | `mock` | `copy`); see [DOWNLOAD.md](DOWNLOAD.md)
 
-Git tag: `v1.8` · Package: `1.8.0`
+Git tag: `v2.1` · Package: `2.1.0`
 
-## 1.7.0 — 2026-08-10
+## 2.0.0 — 2026-08-10
+
+Start of the v2 line after v1.6 final.
 
 - Pluggable external / customer skills (`PATROL_SKILL_PATHS`, `--skill-path`, `--skill`)
 - Secondary metrics naming; leaner normal-mode reports
 - User-facing docs routing from the root README
 
-Git tag: `v1.7` · Package: `1.7.0`
+Git tag: `v2.0` · Package: `2.0.0`
 
 ## 1.6.0 — 2026-08-07 (v1 final)
 
@@ -33,7 +35,7 @@ Open-source **patrol** release (final of the v1 line).
 
 - Product rename to **patrol** (package, CLI, skills, Pi tools, GitHub repo)
 - Project contract: `patrol.project.yaml` + `PATROL_*` only
-- Built-in `upload` skill (replaced by `download` in 1.8.0)
+- Built-in `upload` skill (replaced by `download` in 2.1.0)
 - Chat-first UX via `.cursor/skills/patrol-caller`
 - Configurable write deny-list: `PATROL_FORBIDDEN_WRITE_PREFIXES`
 - CI (pytest 3.10/3.12); queue-depth unit test works without `nvidia-smi`
@@ -53,10 +55,10 @@ Git tag: `v1.6`
 | v1.5 | Human contract + GPU packing |
 | **v1.6** | **v1 final** |
 
-### Post-v1
+### v2 line
 
 | Tag | Theme |
 |-----|--------|
-| v1.7 | External skills + docs routing |
-| v1.8 | Lean `download` skill |
-| **v1.9** | **This release** (OSS polish + watch) |
+| v2.0 | External skills + docs routing |
+| v2.1 | Lean `download` skill |
+| **v2.2** | **This release** (OSS polish + watch) |
