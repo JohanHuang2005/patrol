@@ -63,6 +63,7 @@ Built-in references: [`experiment/SKILL.md`](../src/patrol/skills/experiment/SKI
 | Sanity bounds, explore/patrol timing | GPU query mechanism (`nvidia-smi`) |
 | Campaign budgets, NL draft heuristics | Guardrails enforcement, engine loop |
 | Task-specific keywords / project discovery | Capability lookup, plan lifecycle |
+| Mentor notify enrichment (`enrich_notify`: goal/best metrics, transfer status, …) | Drain detect + webhook/Teams/file dispatch |
 
 `patrol.project.yaml` remains the **experiment project contract** (launch command, metric,
 whitelist). Skills draft **executable** fields into `session.json` `draft_spec`/`spec`.  

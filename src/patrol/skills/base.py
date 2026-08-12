@@ -61,6 +61,21 @@ class Skill(Protocol):
 
     def report_section(self, store: SessionStore, ref: SkillRef) -> str: ...
 
+    def enrich_notify(
+        self, store: SessionStore, ref: SkillRef, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Skill-specific mentor notify enrichment.
+
+        Return a dict merged into the drain/notify payload. Common keys:
+
+        - ``facts``: list[{\"name\",\"value\"}] prepended on Teams cards
+        - ``summary_bits``: short phrases joined into the one-line summary
+        - any other structured fields (e.g. ``experiment``, ``best_run``, ``download``)
+
+        Skills that do not care about notify should return ``{}``.
+        """
+        ...
+
 
 def score_skill_match(info: SkillInfo, nl: str) -> float:
     text = nl.lower()

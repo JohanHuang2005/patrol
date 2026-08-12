@@ -216,6 +216,13 @@ class ExperimentSkill:
             )
         return events
 
+    def enrich_notify(
+        self, store: SessionStore, ref: SkillRef, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        from patrol.skills.experiment.notify_enrich import enrich_experiment_notify
+
+        return enrich_experiment_notify(store, ref, payload)
+
     def report_section(self, store: SessionStore, ref: SkillRef) -> str:
         cfg = ref.config
         lines = [

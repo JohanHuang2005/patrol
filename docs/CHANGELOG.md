@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Skill-scoped mentor notify**: core `notify` stays generic; `Skill.enrich_notify` lets each skill add Teams facts / summary (experiment: goal · metric · best run; download: none).
+
 ## 3.0.1 — 2026-08-12
 
 Notify channels hardened for headless servers + Microsoft Teams private chat.

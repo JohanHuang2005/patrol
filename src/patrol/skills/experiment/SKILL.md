@@ -30,6 +30,7 @@ that provides `patrol.project.yaml`.
 | `explore` | `quiet_sec` / `stall_sec` / `max_new_variants_per_tick` |
 | `patrol` | Patrol timeout 等（会话唤醒间隔以 `session.schedule` 为准） |
 | `budgets` | max_runs / max_llm_calls / max_wall_hours |
+| `enrich_notify` | Mentor/Teams card enrichment: goal, metric, best run (download skill leaves this empty) |
 
 Edit `defaults.py` (or override fields in the drafted plan) — do **not** hardcode
 device policy in the agent runtime.

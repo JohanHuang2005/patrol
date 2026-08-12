@@ -334,6 +334,12 @@ class DownloadSkill:
             return [TriggerEvent("download_failed", str(status), severity="warning")]
         return []
 
+    def enrich_notify(
+        self, store: SessionStore, ref: SkillRef, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        # Download/file-transfer sessions keep the generic notify card (no experiment metrics).
+        return {}
+
     def report_section(self, store: SessionStore, ref: SkillRef) -> str:
         cfg = ref.config or {}
         size = cfg.get("src_size_bytes")

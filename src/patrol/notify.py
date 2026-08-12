@@ -80,6 +80,53 @@ def _append_notify_log(store: SessionStore, row: dict[str, Any]) -> None:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def apply_skill_notify_enrichment(store: SessionStore, payload: dict[str, Any]) -> dict[str, Any]:
+    """Merge per-skill notify enrichments (experiment metrics, etc.)."""
+    plan = store.load_plan()
+    if plan is None or not plan.skills:
+        return payload
+    from patrol.skills import get_skill
+
+    facts: list[dict[str, str]] = []
+    bits: list[str] = []
+    for ref in plan.skills:
+        try:
+            skill = get_skill(ref.name)
+        except Exception:  # noqa: BLE001 — unknown skill name should not block notify
+            continue
+        enrich = getattr(skill, "enrich_notify", None)
+        if not callable(enrich):
+            continue
+        try:
+            extra = enrich(store, ref, payload) or {}
+        except Exception:  # noqa: BLE001 — skill bugs must not block mentor notify
+            continue
+        if not isinstance(extra, dict):
+            continue
+        for fact in extra.get("facts") or []:
+            if isinstance(fact, dict) and fact.get("name") and fact.get("value") is not None:
+                facts.append({"name": str(fact["name"]), "value": str(fact["value"])})
+        for bit in extra.get("summary_bits") or []:
+            s = str(bit).strip()
+            if s:
+                bits.append(s)
+        for key, value in extra.items():
+            if key in ("facts", "summary_bits"):
+                continue
+            payload[key] = value
+    if facts:
+        payload["notify_facts"] = facts
+    if bits:
+        kind = str(payload.get("kind") or "notify")
+        tail = (
+            f"runs={payload.get('total_runs', '?')} "
+            f"active={len(payload.get('active_run_ids') or [])} "
+            f"status={payload.get('session_status') or '?'}"
+        )
+        payload["summary"] = f"patrol · {kind}: " + " · ".join(bits + [tail])
+    return payload
+
+
 def build_payload(
     store: SessionStore,
     *,
@@ -115,7 +162,7 @@ def build_payload(
     }
     if extra:
         payload.update(extra)
-    return payload
+    return apply_skill_notify_enrichment(store, payload)
 
 
 def _post_webhook(url: str, payload: dict[str, Any], *, channel: str = "webhook") -> dict[str, Any]:
@@ -150,6 +197,28 @@ def _post_webhook(url: str, payload: dict[str, Any], *, channel: str = "webhook"
         return {"ok": False, "channel": channel, "error": str(exc)}
 
 
+def _teams_facts(payload: dict[str, Any]) -> list[dict[str, str]]:
+    """Compact fact rows for Teams cards (skill facts first, then session basics)."""
+    sid = payload.get("session_id") or "-"
+    ts = str(payload.get("ts_cst") or "-")
+    status = str(payload.get("session_status") or "-")
+    runs = str(payload.get("total_runs", "-"))
+    active = str(len(payload.get("active_run_ids") or []))
+    facts: list[dict[str, str]] = []
+    for fact in payload.get("notify_facts") or []:
+        if isinstance(fact, dict) and fact.get("name") is not None and fact.get("value") is not None:
+            facts.append({"name": str(fact["name"]), "value": str(fact["value"])})
+    facts.extend(
+        [
+            {"name": "Session", "value": str(sid)},
+            {"name": "Status", "value": status},
+            {"name": "Runs", "value": f"{runs} (active {active})"},
+            {"name": "Time", "value": ts},
+        ]
+    )
+    return facts
+
+
 def teams_webhook_body(payload: dict[str, Any]) -> dict[str, Any]:
     """Build a Microsoft Teams / Power Automate webhook body.
 
@@ -162,11 +231,7 @@ def teams_webhook_body(payload: dict[str, Any]) -> dict[str, Any]:
     """
     kind = str(payload.get("kind") or "notify")
     summary = str(payload.get("summary") or f"patrol {kind}")
-    sid = payload.get("session_id") or "-"
-    ts = str(payload.get("ts_cst") or "-")
-    status = str(payload.get("session_status") or "-")
-    runs = str(payload.get("total_runs", "-"))
-    active = str(len(payload.get("active_run_ids") or []))
+    facts = _teams_facts(payload)
     fmt = env_get_str("PATROL_NOTIFY_TEAMS_FORMAT", "adaptive").strip().lower()
     title = f"patrol · {kind}"
     text = f"{title}\n{summary}"
@@ -183,13 +248,7 @@ def teams_webhook_body(payload: dict[str, Any]) -> dict[str, Any]:
             "title": title,
             "sections": [
                 {
-                    "facts": [
-                        {"name": "Session", "value": str(sid)},
-                        {"name": "Status", "value": status},
-                        {"name": "Runs", "value": runs},
-                        {"name": "Active", "value": active},
-                        {"name": "Time", "value": ts},
-                    ],
+                    "facts": facts,
                     "text": summary,
                 }
             ],
@@ -197,6 +256,7 @@ def teams_webhook_body(payload: dict[str, Any]) -> dict[str, Any]:
 
     # Default: Adaptive Card envelope (Teams "Send webhook alerts to chat/channel")
     # Keep schema close to Microsoft samples: version 1.2, contentUrl null, type=message.
+    adaptive_facts = [{"title": f["name"], "value": f["value"]} for f in facts]
     return {
         "type": "message",
         "attachments": [
@@ -222,13 +282,7 @@ def teams_webhook_body(payload: dict[str, Any]) -> dict[str, Any]:
                         },
                         {
                             "type": "FactSet",
-                            "facts": [
-                                {"title": "Session", "value": str(sid)},
-                                {"title": "Status", "value": status},
-                                {"title": "Runs", "value": runs},
-                                {"title": "Active", "value": active},
-                                {"title": "Time", "value": ts},
-                            ],
+                            "facts": adaptive_facts,
                         },
                     ],
                 },

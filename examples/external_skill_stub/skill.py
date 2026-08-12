@@ -52,3 +52,8 @@ class StubExploreSkill:
 
     def report_section(self, store: SessionStore, ref: SkillRef) -> str:
         return f"### stub-explore\n- project_root: `{ref.config.get('project_root')}`\n"
+
+    def enrich_notify(
+        self, store: SessionStore, ref: SkillRef, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        return {}
