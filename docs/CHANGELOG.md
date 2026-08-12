@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an opt-in `patrol-codex-bridge` sidecar with per-Session durable events, exact Codex thread
+  binding, single-writer deferral, bounded retries, read-only turns, and delivery receipts. The
+  existing three-intent workflow is unchanged when the sidecar is absent.
 - Add an opt-in trusted external-Skill Agent path with hard approval validation, frozen resources
   and model settings, isolated fresh Pi decisions, invoke/skip ticks, and pre-action budget/failure
   enforcement without changing the CLI. External Skills may propose frozen Agent defaults and a

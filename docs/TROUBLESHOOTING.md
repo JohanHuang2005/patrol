@@ -139,6 +139,18 @@ Refuses `drafting` sessions. Clears `STOP` flag; restarts daemon if not already 
 An empty `action.lock` is normal. Do not delete or interpret it while a Session may be active; stop
 uses it to wait for an already-started external Skill mutation and block later mutations.
 
+## Codex Bridge stays `busy`
+
+`busy` means the exact Codex thread already has a writer, commonly an open IDE panel. This is a
+Codex App Server lock, not a Patrol failure. The event remains under
+`records/<session>/notifications/` and the Bridge never forks or guesses another thread.
+
+Let the owning client unload/close that thread, or use a dedicated Bridge-managed thread. A separate
+Bridge cannot force an already-open IDE panel to accept or live-render an external turn; sharing one
+App Server is a future host integration. `thread not found` or authentication/permission errors are
+terminal and require correcting the exact thread/host/account before starting a new Bridge. See
+[CODEX_BRIDGE.md](CODEX_BRIDGE.md).
+
 ### Daemon fails before startup: Python or Node is unavailable
 
 Pin the executables instead of changing `PATH` around an already approved Session:

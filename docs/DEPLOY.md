@@ -80,6 +80,17 @@ tools；小型 Skill 包内的普通文件会一起校验（最多 512 个文件
 ./scripts/patrol.sh token sync --session <id>             # 仅 debug session 有意义
 ```
 
+### 可选 Codex 回灌 sidecar
+
+主流程启动后，可独立启动一个精确 Session → 精确 Codex thread 的本地 sidecar：
+
+```bash
+patrol-codex-bridge --root "$(pwd)" --session <id> --thread <codex-thread-uuid>
+```
+
+它只在 `completed` 或非人工 `stopped` 时发送只读通知；IDE 持有 thread writer 时保持
+`busy`，不会分叉。部署和 UI 限制见 [CODEX_BRIDGE.md](CODEX_BRIDGE.md)。
+
 ## GPU 策略
 
 - `gpus: []`（默认）：在**对本 Linux 用户可用**的空闲 GPU 中交叉选卡（多 session 共享池）。
@@ -123,6 +134,8 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
 | `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
 | `PATROL_LLM_PROVIDER` / `PATROL_LLM_MODEL` / `PATROL_LLM_THINKING` | Agent-enabled Skill 起草时解析；approve 后以 Session 冻结值为准 |
+| `PATROL_CODEX_THREAD_ID` | 可选 Bridge 的精确目标 thread UUID；否则读取 `CODEX_THREAD_ID` |
+| `PATROL_CODEX_BIN` | 可选 Bridge 使用的 Codex 可执行文件；默认从 `PATH` 查找 |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
 
@@ -134,6 +147,8 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | **debug** | 报告 + 审计 | 完整 `journal.jsonl`、`debug/`（ticks、briefings、token…） |
 
 两种模式都可能出现空的内部 `action.lock`；它只用于把 `stop` 与外部 Skill 变更串行，不能作为状态读取。
+显式启用 Codex Bridge 后，该 Session 还会出现 `notifications/`；它是通知事件和 receipt，
+不是新的 Session 状态。
 
 ```bash
 ./scripts/patrol.sh supervise start --records-mode debug --text "…"
@@ -191,5 +206,6 @@ LICENSE           MIT
 | [CONTRACT.md](CONTRACT.md) | 项目契约 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见问题 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 内置 / 客户 skill |
+| [CODEX_BRIDGE.md](CODEX_BRIDGE.md) | 可选 Codex 通知回灌 sidecar |
 | [templates/](templates/) | cifar / etth1 / pendulum / occupancy NL 模板 |
 | [../.cursor/skills/patrol-caller/SKILL.md](../.cursor/skills/patrol-caller/SKILL.md) | 外层三意图 |

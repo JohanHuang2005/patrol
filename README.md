@@ -27,6 +27,7 @@ Start here, then jump:
 | **Pull server files to your desktop** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **Stuck / enqueue rejected / no GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **Long-task chat templates** | [docs/templates/](docs/templates/) |
+| **Optionally hand a finished Session back to Codex** | [docs/CODEX_BRIDGE.md](docs/CODEX_BRIDGE.md) |
 | **How layers fit together** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | **PR / add a built-in skill** | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **Docs index** | [docs/README.md](docs/README.md) |
@@ -106,6 +107,10 @@ freezes and loads only that trusted Skill's `SKILL.md` and optional `pi/index.ts
 later mutation from starting until an explicit resume. Resume refuses while the prior daemon is
 still terminating.
 
+Optional: a separate [Codex Bridge](docs/CODEX_BRIDGE.md) can persist a terminal notification and
+start a read-only turn in one exact Codex thread. It is not part of the three-intent workflow and is
+inactive unless its sidecar is launched.
+
 ---
 
 ## Example projects
@@ -151,6 +156,7 @@ One supervision = one `records/<session_id>/`:
 | `.cursor/skills/patrol-caller` | Outer chat three-intent skill |
 | `.pi/` / `pi/` | Optional inner Pi |
 | `scripts/patrol.sh` / `pi.sh` | Script entrypoints |
+| `patrol-codex-bridge` | Optional exact-Session → exact-Codex-thread sidecar |
 | `records/` | Runtime (gitignored) |
 
 ```bash

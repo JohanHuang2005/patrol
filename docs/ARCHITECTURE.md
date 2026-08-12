@@ -99,6 +99,17 @@ waiting on that lock, so an already-linearized mutation may finish but no mutati
 returns until explicit resume. Resume refuses while the old daemon is still terminating. The lock
 contains no Task or Job state.
 
+### Optional Codex Bridge sidecar
+
+`patrol-codex-bridge` is outside the Session engine. When explicitly launched for one Session, it
+observes only that Session's atomic `session.json`, creates a bounded durable notification for
+`completed` or non-manual `stopped`, and uses Codex App Server to resume one exact thread and start a
+read-only turn. It neither changes Session state nor becomes a scheduler. Codex's single-writer lock
+turns an IDE-owned thread into `busy`, leaving the event pending instead of forking or racing.
+
+The separation is deliberate: the default three-intent workflow has no notification process,
+records, Codex dependency, or model/provider override. See [CODEX_BRIDGE.md](CODEX_BRIDGE.md).
+
 Optional `agent_defaults()` and `review_summary()` hooks let that Skill propose frozen Agent settings
 and add a short authorization block to the existing draft review. They do not add commands or give
 the core knowledge of the Skill's business boundary.
@@ -116,6 +127,7 @@ Records layout (pinned `records_mode` at create; no legacy file-name compat):
 | `runtime.json` | Engine hot state: runs, queue, frozen budgets, explore_dirs |
 | `journal.jsonl` | Incremental only: `lifecycle` / `spec_revise` / `trial` / `run_progress` / `think` |
 | `report.md` | On-demand via `patrol report` / `patrol supervise report` (progress + results) |
+| `notifications/` | Optional Bridge event/receipt/target files; absent unless the sidecar is used |
 
 `status.md` / `plan.md` are **not** persisted (render on demand).  
 Debug mode (`records_mode=debug` or create-time `PATROL_RECORDS_MODE=debug`): extra `debug/` (ticks, token usage, patrol.log, briefings). Replaces `PATROL_VERBOSE_RECORDS`.

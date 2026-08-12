@@ -5,6 +5,8 @@ description: >
   start, report on, or stop a supervised experiment / download session via
   Cursor, Codex, or Claude. Maps human intent to three commands only:
   start, report, stop. Supports customer skills via --skill / --skill-path.
+  When the human explicitly requests terminal hand-back to Codex, route to the
+  optional exact-thread Bridge after the Session is started.
   Do not expose the full patrol CLI tree to the human.
 ---
 
@@ -88,6 +90,19 @@ Summarize `report_preview` / `report.md` in plain language: status, metrics, key
 ```bash
 ./scripts/patrol.sh supervise stop --session "$PATROL_ACTIVE_SESSION"
 ```
+
+## Optional Codex hand-back
+
+Reach [CODEX_BRIDGE.md](../../../docs/CODEX_BRIDGE.md) only when the human explicitly asks Patrol to
+return a terminal result to Codex. After `start` yields the exact Session ID, launch one
+`patrol-codex-bridge` sidecar with that ID and the exact `CODEX_THREAD_ID`; never select a recent
+thread or substitute another conversation.
+
+Before enabling it, state the writer boundary: a separately launched Bridge remains `busy` while
+the current IDE owns that thread, and an open panel is not guaranteed to live-refresh. The event is
+durable and no fork occurs, but seamless injection requires the UI and Bridge to share one App
+Server. Completion means the sidecar is running for the recorded pair or the human chose the normal
+three-intent workflow instead.
 
 ## Session handle
 

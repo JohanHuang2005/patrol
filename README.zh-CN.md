@@ -27,6 +27,7 @@
 | **把服务器文件下到桌面** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **卡住了 / enqueue 被拒 / 没 GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **长任务怎么跟 Agent 说话** | [docs/templates/](docs/templates/) |
+| **任务结束后可选回灌到 Codex** | [docs/CODEX_BRIDGE.md](docs/CODEX_BRIDGE.md) |
 | **搞懂内部怎么分层** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | **给本仓库提 PR / 加内置 skill** | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **文档总索引** | [docs/README.md](docs/README.md) |
@@ -105,6 +106,9 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 `stop` 与 Skill 变更动作串行：等待已开始的动作结束，并阻止新动作，直到显式 resume。
 旧 daemon 尚在退出时，resume 会拒绝启动。
 
+可选的 [Codex Bridge](docs/CODEX_BRIDGE.md) sidecar 可以把终态通知持久化，再对一个精确
+Codex thread 启动只读 turn。它不属于三意图主流程，未显式启动时完全不生效。
+
 ---
 
 ## 应用场景（示例项目）
@@ -150,6 +154,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 | `.cursor/skills/patrol-caller` | 外层聊天三意图 |
 | `.pi/` / `pi/` | 可选内层 Pi |
 | `scripts/patrol.sh` / `pi.sh` | 仅这两个脚本入口 |
+| `patrol-codex-bridge` | 可选的精确 Session → 精确 Codex thread sidecar |
 | `records/` | 运行时（gitignore） |
 
 ```bash

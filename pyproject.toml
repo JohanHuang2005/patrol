@@ -27,6 +27,7 @@ dev = ["pytest>=7.0"]
 
 [project.scripts]
 patrol = "patrol.cli:main"
+patrol-codex-bridge = "patrol.codex_bridge:main"
 
 [project.urls]
 Homepage = "https://github.com/JohanHuang2005/patrol"

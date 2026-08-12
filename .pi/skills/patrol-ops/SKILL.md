@@ -27,6 +27,7 @@ Flow: draft plan → **show human a short review** (skill source / whitelist / o
 
 One **supervision task** = one session under `records/<session_id>/`
 (`session.json` + `runtime.json`; progress via `patrol_report` / `report.md`). Journal detail is **debug-only**.
+An optional outer Codex Bridge may add `notifications/`; inner Pi does not manage or interpret it.
 
 ## Explore / patrol
 

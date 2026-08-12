@@ -12,6 +12,8 @@ Topic docs below are bilingual / progressively English.
 | [CONTRACT.md](CONTRACT.md) | Add `patrol.project.yaml` so training writes `metrics.jsonl` |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | No GPU, enqueue rejected, Pi timeout, resume |
 | [DOWNLOAD.md](DOWNLOAD.md) | Pull server files to desktop (`scp` / mock) |
+| [CODEX_BRIDGE.md](CODEX_BRIDGE.md) | Optional durable Session notification to one exact Codex thread |
+| [TEAMS_WORKFLOWS_RESEARCH.md](TEAMS_WORKFLOWS_RESEARCH.md) | Teams Workflows permission/deployment research; no runtime integration |
 | [templates/](templates/) | Long-task NL templates (cifar / etth1 / pendulum / occupancy) |
 
 **Outer chat**: [`.cursor/skills/patrol-caller`](../.cursor/skills/patrol-caller/SKILL.md) (`start` / `report` / `stop`).  
