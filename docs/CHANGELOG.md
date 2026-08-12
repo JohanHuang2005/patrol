@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-## 2.2.0 — 2026-08-10
+## 2.2.0 — 2026-08-10 (v2 final)
 
-Public open-source polish after the v1 line.
+Final release of the **v2** line. Headline: **external / customer skills** without forking patrol.
 
+- Discover skills via `PATROL_SKILL_PATHS`, `~/.patrol/skills/`, or `--skill-path` (same-name external overrides built-in)
+- Same `skill.py` shape as built-ins; template at [`examples/external_skill_stub/`](../examples/external_skill_stub/); see [CONTRIBUTING.md](CONTRIBUTING.md)
 - English-primary README with full [README.zh-CN.md](../README.zh-CN.md) switch
 - Root community pointers: `CONTRIBUTING` / `SECURITY` / `CODE_OF_CONDUCT` / `CHANGELOG`
 - Tip sanitization: neutralize lab / internal naming in docs, configs, and surface errors
@@ -61,4 +63,4 @@ Git tag: `v1.6`
 |-----|--------|
 | v2.0 | External skills + docs routing |
 | v2.1 | Lean `download` skill |
-| **v2.2** | **This release** (OSS polish + watch) |
+| **v2.2** | **v2 final** (external skills + OSS polish + watch) |
