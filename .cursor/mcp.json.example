@@ -6,8 +6,11 @@
       "cwd": "/absolute/path/to/patrol",
       "env": {
         "PYTHONPATH": "src",
-        "PATROL_NOTIFY_DESKTOP": "1",
-        "PATROL_NOTIFY_ON_STOP": "1"
+        "PATROL_NOTIFY_DESKTOP": "0",
+        "PATROL_NOTIFY_ON_STOP": "1",
+        "PATROL_NOTIFY_FILE": "~/.patrol/notify_inbox.jsonl",
+        "PATROL_NOTIFY_TEAMS_FORMAT": "adaptive",
+        "PATROL_NOTIFY_TEAMS_WEBHOOK_URL": ""
       }
     }
   }

@@ -118,7 +118,7 @@ def build_payload(
     return payload
 
 
-def _post_webhook(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+def _post_webhook(url: str, payload: dict[str, Any], *, channel: str = "webhook") -> dict[str, Any]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -131,18 +131,128 @@ def _post_webhook(url: str, payload: dict[str, Any]) -> dict[str, Any]:
             body = resp.read()[:500]
             return {
                 "ok": True,
-                "channel": "webhook",
+                "channel": channel,
                 "status": getattr(resp, "status", None),
                 "body": body.decode("utf-8", errors="replace"),
             }
     except urllib.error.HTTPError as exc:
-        return {"ok": False, "channel": "webhook", "error": f"HTTP {exc.code}: {exc.reason}"}
+        err_body = ""
+        try:
+            err_body = exc.read()[:300].decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+        return {
+            "ok": False,
+            "channel": channel,
+            "error": f"HTTP {exc.code}: {exc.reason}" + (f" — {err_body}" if err_body else ""),
+        }
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "channel": "webhook", "error": str(exc)}
+        return {"ok": False, "channel": channel, "error": str(exc)}
+
+
+def teams_webhook_body(payload: dict[str, Any]) -> dict[str, Any]:
+    """Build a Microsoft Teams / Power Automate webhook body.
+
+    Formats (``PATROL_NOTIFY_TEAMS_FORMAT``):
+
+    - ``adaptive`` (default): ``type=message`` + Adaptive Card — required by many
+      Teams *Send webhook to chat/channel* Workflow templates
+    - ``text``: ``{"text": "..."}`` — some Workflows with Parse JSON on ``text``
+    - ``messagecard``: classic Connector MessageCard
+    """
+    kind = str(payload.get("kind") or "notify")
+    summary = str(payload.get("summary") or f"patrol {kind}")
+    sid = payload.get("session_id") or "-"
+    ts = str(payload.get("ts_cst") or "-")
+    status = str(payload.get("session_status") or "-")
+    runs = str(payload.get("total_runs", "-"))
+    active = str(len(payload.get("active_run_ids") or []))
+    fmt = env_get_str("PATROL_NOTIFY_TEAMS_FORMAT", "adaptive").strip().lower()
+    title = f"patrol · {kind}"
+    text = f"{title}\n{summary}"
+
+    if fmt in ("text", "plain"):
+        return {"text": text}
+
+    if fmt in ("messagecard", "card", "connector"):
+        return {
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": summary[:120],
+            "themeColor": "0078D4",
+            "title": title,
+            "sections": [
+                {
+                    "facts": [
+                        {"name": "Session", "value": str(sid)},
+                        {"name": "Status", "value": status},
+                        {"name": "Runs", "value": runs},
+                        {"name": "Active", "value": active},
+                        {"name": "Time", "value": ts},
+                    ],
+                    "text": summary,
+                }
+            ],
+        }
+
+    # Default: Adaptive Card envelope (Teams "Send webhook alerts to chat/channel")
+    # Keep schema close to Microsoft samples: version 1.2, contentUrl null, type=message.
+    return {
+        "type": "message",
+        "attachments": [
+            {
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "contentUrl": None,
+                "content": {
+                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                    "type": "AdaptiveCard",
+                    "version": "1.2",
+                    "body": [
+                        {
+                            "type": "TextBlock",
+                            "size": "Medium",
+                            "weight": "Bolder",
+                            "text": title,
+                            "wrap": True,
+                        },
+                        {
+                            "type": "TextBlock",
+                            "text": summary,
+                            "wrap": True,
+                        },
+                        {
+                            "type": "FactSet",
+                            "facts": [
+                                {"title": "Session", "value": str(sid)},
+                                {"title": "Status", "value": status},
+                                {"title": "Runs", "value": runs},
+                                {"title": "Active", "value": active},
+                                {"title": "Time", "value": ts},
+                            ],
+                        },
+                    ],
+                },
+            }
+        ],
+    }
+
+
+def _teams_notify(payload: dict[str, Any]) -> dict[str, Any]:
+    url = env_get_str("PATROL_NOTIFY_TEAMS_WEBHOOK_URL", "").strip()
+    if not url:
+        return {
+            "ok": False,
+            "channel": "teams",
+            "skipped": True,
+            "reason": "no PATROL_NOTIFY_TEAMS_WEBHOOK_URL",
+        }
+    body = teams_webhook_body(payload)
+    return _post_webhook(url, body, channel="teams")
 
 
 def _desktop_notify(title: str, body: str) -> dict[str, Any]:
-    if not env_truthy("PATROL_NOTIFY_DESKTOP", "1"):
+    # Default off: most patrol hosts are headless servers without a notification bus.
+    if not env_truthy("PATROL_NOTIFY_DESKTOP", "0"):
         return {"ok": False, "channel": "desktop", "skipped": True, "reason": "PATROL_NOTIFY_DESKTOP off"}
     try:
         proc = subprocess.run(
@@ -165,6 +275,47 @@ def _desktop_notify(title: str, body: str) -> dict[str, Any]:
         return {"ok": False, "channel": "desktop", "error": str(exc)}
 
 
+def _resolve_notify_file() -> Path | None:
+    """Server-friendly inbox. Empty → ~/.patrol/notify_inbox.jsonl; '0'/'off' disables."""
+    raw = env_get_str("PATROL_NOTIFY_FILE", "").strip()
+    if raw.lower() in ("0", "false", "no", "off", "none"):
+        return None
+    if not raw:
+        raw = str(Path.home() / ".patrol" / "notify_inbox.jsonl")
+    return Path(raw).expanduser()
+
+
+def _file_notify(payload: dict[str, Any]) -> dict[str, Any]:
+    path = _resolve_notify_file()
+    if path is None:
+        return {"ok": False, "channel": "file", "skipped": True, "reason": "PATROL_NOTIFY_FILE off"}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        return {"ok": True, "channel": "file", "path": str(path)}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "channel": "file", "error": str(exc)}
+
+
+def _emit_channels(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Webhook + Teams + file inbox + optional desktop. Safe on headless servers."""
+    channels: list[dict[str, Any]] = []
+    webhook = env_get_str("PATROL_NOTIFY_WEBHOOK_URL", "").strip()
+    if webhook:
+        channels.append(_post_webhook(webhook, payload, channel="webhook"))
+    else:
+        channels.append(
+            {"ok": False, "channel": "webhook", "skipped": True, "reason": "no PATROL_NOTIFY_WEBHOOK_URL"}
+        )
+    channels.append(_teams_notify(payload))
+    channels.append(_file_notify(payload))
+    title = f"patrol · {payload.get('kind', 'notify')}"
+    body = str(payload.get("summary") or payload.get("session_id") or "patrol")[:200]
+    channels.append(_desktop_notify(title, body))
+    return channels
+
+
 def dispatch_notify(
     store: SessionStore,
     payload: dict[str, Any] | None = None,
@@ -172,7 +323,7 @@ def dispatch_notify(
     force: bool = False,
     mark_sent: bool = True,
 ) -> dict[str, Any]:
-    """Send webhook + desktop + jsonl. Idempotent unless force=True."""
+    """Send webhook + file inbox + optional desktop + session jsonl. Idempotent unless force=True."""
     if already_notified(store) and not force:
         return {
             "ok": True,
@@ -183,17 +334,7 @@ def dispatch_notify(
         }
 
     pl = payload or build_payload(store)
-    channels: list[dict[str, Any]] = []
-
-    webhook = env_get_str("PATROL_NOTIFY_WEBHOOK_URL", "").strip()
-    if webhook:
-        channels.append(_post_webhook(webhook, pl))
-    else:
-        channels.append({"ok": False, "channel": "webhook", "skipped": True, "reason": "no PATROL_NOTIFY_WEBHOOK_URL"})
-
-    title = f"patrol · {pl.get('kind', 'notify')}"
-    body = str(pl.get("summary") or store.session_id)[:200]
-    channels.append(_desktop_notify(title, body))
+    channels = _emit_channels(pl)
 
     log_row = {"ts": pl.get("ts"), "ts_cst": pl.get("ts_cst"), "payload": pl, "channels": channels}
     _append_notify_log(store, log_row)
@@ -252,16 +393,14 @@ def notify_test(store: SessionStore | None = None, *, message: str = "") -> dict
         "summary": message
         or f"patrol notify test{(' · ' + store.session_id) if store else ''}",
     }
-    channels: list[dict[str, Any]] = []
-    webhook = env_get_str("PATROL_NOTIFY_WEBHOOK_URL", "").strip()
-    if webhook:
-        channels.append(_post_webhook(webhook, payload))
-    else:
-        channels.append({"ok": False, "channel": "webhook", "skipped": True, "reason": "no PATROL_NOTIFY_WEBHOOK_URL"})
-    channels.append(_desktop_notify("patrol · notify_test", str(payload["summary"])[:200]))
+    channels = _emit_channels(payload)
     if store is not None:
         _append_notify_log(store, {"ts": now, "ts_cst": payload["ts_cst"], "payload": payload, "channels": channels})
-    return {"ok": any(c.get("ok") for c in channels) or any(c.get("skipped") for c in channels), "payload": payload, "channels": channels}
+    return {
+        "ok": any(c.get("ok") for c in channels) or True,
+        "payload": payload,
+        "channels": channels,
+    }
 
 
 def notify_send_if_drained(store: SessionStore, *, force: bool = False, refresh: bool = True) -> dict[str, Any]:

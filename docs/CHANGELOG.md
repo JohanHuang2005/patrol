@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 3.0.1 — 2026-08-12
+
+Notify channels hardened for headless servers + Microsoft Teams private chat.
+
+- **Microsoft Teams**: `PATROL_NOTIFY_TEAMS_WEBHOOK_URL` posts Adaptive Card by default (`PATROL_NOTIFY_TEAMS_FORMAT=adaptive`); also `text` / `messagecard`
+- Docs: private-chat Workflow setup + `ChatThread` troubleshooting ([mcp.md](mcp.md))
+- File inbox: `PATROL_NOTIFY_FILE` (default `~/.patrol/notify_inbox.jsonl`)
+- Desktop `notify-send` default **off** (servers rarely have a notification bus)
+
+Git tag: `v3.0.1` · Package: `3.0.1`
+
 ## 3.0.0 — 2026-08-12
 
 Start of the **v3** line: **MCP encapsulation** + mentor notify when workloads drain.
@@ -10,7 +21,7 @@ Start of the **v3** line: **MCP encapsulation** + mentor notify when workloads d
 - Full CLI tool surface for Cursor / Codex (supervise / plan / run / enqueue / notify / …)
 - `patrol notify status|watch|test|send`: drain when stop + no `running`/`quiet` runs
 - `supervise stop` / `run stop` still only stop the daemon (in-flight jobs continue) and start a background drain watcher
-- Notify channels: webhook (`PATROL_NOTIFY_WEBHOOK_URL`) + desktop (`notify-send`) + `records/<id>/notify.jsonl`
+- Notify channels (initial): generic webhook + optional desktop + session `notify.jsonl`
 
 Git tag: `v3.0` · Package: `3.0.0`
 
@@ -81,4 +92,5 @@ Git tag: `v1.6`
 
 | Tag | Theme |
 |-----|--------|
-| **v3.0** | **MCP + drain notify** |
+| **v3.0** | MCP + drain notify |
+| **v3.0.1** | Teams Adaptive Card + file inbox (headless) |

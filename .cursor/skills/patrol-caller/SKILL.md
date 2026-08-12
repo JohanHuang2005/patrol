@@ -87,13 +87,13 @@ Summarize `report_preview` / `report.md` in plain language: status, metrics, key
 ./scripts/patrol.sh supervise stop --session "$PATROL_ACTIVE_SESSION"
 ```
 
-`stop` stops the **daemon only** (no more ticks / new launches). In-flight training keeps running. By default patrol starts a background **drain watcher** and notifies when no runs remain `running`/`quiet` (webhook / desktop). Check with:
+`stop` stops the **daemon only** (no more ticks / new launches). In-flight training keeps running. By default patrol starts a background **drain watcher** and notifies when no runs remain `running`/`quiet` (Teams / webhook / file inbox). Check with:
 
 ```bash
 ./scripts/patrol.sh notify status --session "$PATROL_ACTIVE_SESSION"
 ```
 
-MCP tools: `patrol_notify_status` / `patrol_wait_until_drained` / `patrol_notify_test` — see [docs/mcp.md](../../../docs/mcp.md).
+MCP tools: `patrol_notify_status` / `patrol_wait_until_drained` / `patrol_notify_test` — see [docs/mcp.md](../../../docs/mcp.md) (Teams private-chat setup included).
 
 ## Session handle
 

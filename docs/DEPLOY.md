@@ -118,8 +118,11 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_SKILL_PATHS` | 客户 skill 搜索根（`:` 分隔） |
 | `PATROL_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
 | `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
-| `PATROL_NOTIFY_WEBHOOK_URL` | 完成通知 POST JSON（可选） |
-| `PATROL_NOTIFY_DESKTOP` | `1`（默认）时用 `notify-send` |
+| `PATROL_NOTIFY_WEBHOOK_URL` | 完成通知 POST JSON（可选；通用/自建） |
+| `PATROL_NOTIFY_TEAMS_WEBHOOK_URL` | Microsoft Teams Incoming Webhook / Workflows URL |
+| `PATROL_NOTIFY_TEAMS_FORMAT` | `adaptive`（默认，适配「发到聊天/频道」Workflow）或 `text` / `messagecard` |
+| `PATROL_NOTIFY_FILE` | 追加 JSONL 收件箱；默认 `~/.patrol/notify_inbox.jsonl`；设 `0` 关闭 |
+| `PATROL_NOTIFY_DESKTOP` | 默认关；设 `1` 时用 `notify-send`（无桌面的服务器请保持关） |
 | `PATROL_NOTIFY_ON_STOP` | `1`（默认）时 `stop` 后自动挂 drain watcher |
 | `PATROL_NOTIFY_POLL_SEC` | drain 轮询间隔秒（默认 15） |
 
