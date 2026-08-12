@@ -9,6 +9,7 @@ Topic docs below are bilingual / progressively English.
 |-----|------|
 | [../README.md](../README.md) / [../README.zh-CN.md](../README.zh-CN.md) | **Main entry**: install, chat three intents, skills, artifacts |
 | [DEPLOY.md](DEPLOY.md) | Install, GPU, daemon, env vars, records cleanup |
+| [mcp.md](mcp.md) | Cursor/Codex MCP server + drain / mentor notify |
 | [CONTRACT.md](CONTRACT.md) | Add `patrol.project.yaml` so training writes `metrics.jsonl` |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | No GPU, enqueue rejected, Pi timeout, resume |
 | [DOWNLOAD.md](DOWNLOAD.md) | Pull server files to desktop (`scp` / mock) |

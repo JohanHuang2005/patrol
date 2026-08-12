@@ -7,6 +7,7 @@
 ```bash
 python3 -m pip install -e .
 python3 -m pip install -e ".[dev]"   # optional tests
+python3 -m pip install -e ".[mcp]"   # optional Cursor/Codex MCP server
 pytest -q
 
 # Outer chat skill (recommended)
@@ -19,7 +20,7 @@ cp .pi/agent/trust.example.json .pi/agent/trust.json
 ```
 
 Primary UX is chat → `patrol-caller` skill → short plan review → daemon (see README).
-`scripts/` only contains `patrol.sh` and `pi.sh`.
+`scripts/` only contains `patrol.sh` and `pi.sh`. MCP: [mcp.md](mcp.md) / `.cursor/mcp.json.example`.
 
 ## 术语
 
@@ -39,6 +40,8 @@ Primary UX is chat → `patrol-caller` skill → short plan review → daemon (s
 ./scripts/patrol.sh supervise report --session <id>   # 或设 PATROL_ACTIVE_SESSION
 ./scripts/patrol.sh supervise stop --session <id>
 ```
+
+`stop` 只停 **daemon**（不再加新任务 / tick），**不杀**已在跑的训练。默认后台挂 drain watcher：全部 `running`/`quiet` 结束后发通知（webhook / 桌面）。详见 [mcp.md](mcp.md)。
 
 带客户 skill：
 
@@ -115,8 +118,12 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_SKILL_PATHS` | 客户 skill 搜索根（`:` 分隔） |
 | `PATROL_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
 | `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
+| `PATROL_NOTIFY_WEBHOOK_URL` | 完成通知 POST JSON（可选） |
+| `PATROL_NOTIFY_DESKTOP` | `1`（默认）时用 `notify-send` |
+| `PATROL_NOTIFY_ON_STOP` | `1`（默认）时 `stop` 后自动挂 drain watcher |
+| `PATROL_NOTIFY_POLL_SEC` | drain 轮询间隔秒（默认 15） |
 
-详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
+详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。MCP 配置见 [mcp.md](mcp.md)。
 
 ## Records：用户看什么
 
@@ -156,9 +163,10 @@ src/patrol/          package (CLI, runtime, skills, guardrails)
 tests/
 docs/             见 docs/README.md
 examples/         sample projects + external_skill_stub
-scripts/patrol.sh    CLI（含 supervise start|report|stop）
+scripts/patrol.sh    CLI（含 supervise start|report|stop、notify）
 scripts/pi.sh     Pi chat（内层值班）
 .cursor/skills/   patrol-caller（外层三意图）
+.cursor/mcp.json.example  Cursor MCP 样例
 .pi/ + pi/        Pi agent + patrol-ops
 records/          监督任务运行时目录 (gitignored)
 LICENSE           MIT
@@ -167,6 +175,7 @@ LICENSE           MIT
 ## Skills
 
 - Outer caller: `.cursor/skills/patrol-caller/SKILL.md`
+- MCP: [mcp.md](mcp.md)
 - Inner Pi ops: `.pi/skills/patrol-ops/SKILL.md`
 - Built-in plugins: `src/patrol/skills/<name>/skill.py` + `SKILL.md`
 - Customer plugins: `~/.patrol/skills/` / `PATROL_SKILL_PATHS` / `--skill-path`（见 CONTRIBUTING）
@@ -179,6 +188,7 @@ LICENSE           MIT
 |------|------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 架构与审计链 |
 | [CONTRACT.md](CONTRACT.md) | 项目契约 |
+| [mcp.md](mcp.md) | MCP + 完成通知 |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | 常见问题 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 内置 / 客户 skill |
 | [templates/](templates/) | cifar / etth1 / pendulum / occupancy NL 模板 |

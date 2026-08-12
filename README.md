@@ -23,6 +23,7 @@ Start here, then jump:
 | **5-minute smoke** (toy dry-run) | [Quick start](#quick-start) below |
 | **Wire your training project** | [docs/CONTRACT.md](docs/CONTRACT.md) (`patrol.project.yaml` + metrics) |
 | **Install, GPU, daemon, env vars** | [docs/DEPLOY.md](docs/DEPLOY.md) |
+| **MCP in Cursor / Codex + finish notify** | [docs/mcp.md](docs/mcp.md) |
 | **Use your own skill** | [Bring your own skill](#bring-your-own-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
 | **Pull server files to your desktop** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **Stuck / enqueue rejected / no GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |

@@ -157,6 +157,14 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
 
     ensure_token_usage_summary(store)
 
+    notify_result = None
+    try:
+        from patrol.notify import try_notify_if_drained_on_tick
+
+        notify_result = try_notify_if_drained_on_tick(store)
+    except Exception:  # noqa: BLE001
+        notify_result = None
+
     return {
         "session_id": store.session_id,
         "wakeups": meta.wakeups,
@@ -167,6 +175,7 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
         "briefing_path": str(brief_path) if brief_path else None,
         "pi": pi_result,
         "status": meta.status,
+        "notify": notify_result,
     }
 
 

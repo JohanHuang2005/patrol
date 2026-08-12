@@ -1,12 +1,12 @@
 [project]
 name = "patrol"
 description = "Periodic supervised sessions with pluggable skills (experiment, download, …)"
-version = "2.2.0"
+version = "3.0.0"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "patrol contributors" }]
-keywords = ["agent", "patrol", "experiments", "skills", "pi", "supervision"]
+keywords = ["agent", "patrol", "experiments", "skills", "pi", "supervision", "mcp"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "License :: OSI Approved :: MIT License",
@@ -24,9 +24,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+mcp = ["mcp>=1.27,<2"]
 
 [project.scripts]
 patrol = "patrol.cli:main"
+patrol-mcp = "patrol.mcp_server:main"
 
 [project.urls]
 Homepage = "https://github.com/JohanHuang2005/patrol"

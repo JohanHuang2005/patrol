@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 3.0.0 — 2026-08-12
+
+Start of the **v3** line: **MCP encapsulation** + mentor notify when workloads drain.
+
+- Optional MCP server (`pip install -e ".[mcp]"` → `patrol-mcp` / `python -m patrol.mcp_server`); see [mcp.md](mcp.md)
+- Full CLI tool surface for Cursor / Codex (supervise / plan / run / enqueue / notify / …)
+- `patrol notify status|watch|test|send`: drain when stop + no `running`/`quiet` runs
+- `supervise stop` / `run stop` still only stop the daemon (in-flight jobs continue) and start a background drain watcher
+- Notify channels: webhook (`PATROL_NOTIFY_WEBHOOK_URL`) + desktop (`notify-send`) + `records/<id>/notify.jsonl`
+
+Git tag: `v3.0` · Package: `3.0.0`
+
 ## 2.2.0 — 2026-08-10 (v2 final)
 
 Final release of the **v2** line. Headline: **external / customer skills** without forking patrol.
@@ -64,3 +76,9 @@ Git tag: `v1.6`
 | v2.0 | External skills + docs routing |
 | v2.1 | Lean `download` skill |
 | **v2.2** | **v2 final** (external skills + OSS polish + watch) |
+
+### v3 line
+
+| Tag | Theme |
+|-----|--------|
+| **v3.0** | **MCP + drain notify** |

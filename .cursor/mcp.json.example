@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "patrol": {
+      "command": "python3",
+      "args": ["-m", "patrol.mcp_server"],
+      "cwd": "/absolute/path/to/patrol",
+      "env": {
+        "PYTHONPATH": "src",
+        "PATROL_NOTIFY_DESKTOP": "1",
+        "PATROL_NOTIFY_ON_STOP": "1"
+      }
+    }
+  }
+}

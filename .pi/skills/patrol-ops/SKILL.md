@@ -41,4 +41,4 @@ One **supervision task** = one session under `records/<session_id>/`
 - Default first wave is often one job per GPU; after observing memory, `patrol_update_hardware` may raise packing.
 - Empty `gpus` means any idle card available to this Linux user. Other users' cards are excluded.
 
-Do **not** use removed paths (`patrol tick --campaign`, `run.sh campaigns/…`, MCP server, `start_long_campaigns.sh`).
+Do **not** use removed paths (`patrol tick --campaign`, `run.sh campaigns/…`, `start_long_campaigns.sh`). Cursor/Codex MCP is `python -m patrol.mcp_server` (see [docs/mcp.md](../../docs/mcp.md)).

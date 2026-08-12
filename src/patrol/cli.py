@@ -163,6 +163,29 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--patrol-log-max-mb", type=float, default=20.0)
     rc.add_argument("--keep-think", type=int, default=5)
 
+    ntf = sub.add_parser("notify", help="Drain / mentor notifications")
+    ntf_sub = ntf.add_subparsers(dest="notify_cmd", required=True)
+    ns = ntf_sub.add_parser("status", help="Show drain / notify state")
+    ns.add_argument("--session", required=False, default=None)
+    ns.add_argument("--refresh", action="store_true", help="Refresh run metrics before status")
+    nw = ntf_sub.add_parser("watch", help="Watch until drained then notify")
+    nw.add_argument("--session", required=False, default=None)
+    nw.add_argument("--poll-sec", type=float, default=None)
+    nw.add_argument("--timeout-sec", type=float, default=None)
+    nw.add_argument(
+        "--background",
+        action="store_true",
+        help="Spawn detached watcher and return immediately",
+    )
+    nw.add_argument("--force", action="store_true", help="Re-send even if already notified")
+    nt = ntf_sub.add_parser("test", help="Send an immediate test notification")
+    nt.add_argument("--session", required=False, default=None)
+    nt.add_argument("--message", default="")
+    nsend = ntf_sub.add_parser("send", help="Notify if session workloads are drained")
+    nsend.add_argument("--session", required=False, default=None)
+    nsend.add_argument("--force", action="store_true")
+    nsend.add_argument("--no-refresh", action="store_true")
+
     # Thin outer intents for Cursor/Codex caller skill (start / report / stop)
     sup = sub.add_parser("supervise", help="Outer intents: start | report | stop")
     sup_sub = sup.add_subparsers(dest="supervise_cmd", required=True)
@@ -258,7 +281,17 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(summarize_tick_result(result, full=bool(args.full)), ensure_ascii=False, indent=2))
             return 0
         if args.run_cmd == "stop":
-            print(stop_session_daemon(store))
+            msg = stop_session_daemon(store)
+            from patrol.notify import maybe_start_watch_after_stop
+
+            watch = maybe_start_watch_after_stop(store)
+            print(
+                json.dumps(
+                    {"ok": True, "session_id": store.session_id, "result": msg, "notify_watch": watch},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
             return 0
         if args.run_cmd == "resume":
             out = resume_session_daemon(
@@ -464,9 +497,60 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return 1
 
+    if args.cmd == "notify":
+        return _cmd_notify(root, args)
+
     if args.cmd == "supervise":
         return _cmd_supervise(root, args)
 
+    return 1
+
+
+def _cmd_notify(root: Path, args: argparse.Namespace) -> int:
+    from patrol.notify import (
+        notify_send_if_drained,
+        notify_status,
+        notify_test,
+        start_watch_background,
+        watch_until_drained,
+    )
+
+    if args.notify_cmd == "test":
+        store = None
+        if args.session or env_get("PATROL_ACTIVE_SESSION"):
+            try:
+                store = _open_session(root, _resolve_session_id(args.session))
+            except SystemExit:
+                store = None
+        out = notify_test(store, message=str(args.message or ""))
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out.get("ok") else 1
+
+    store = _open_session(root, _resolve_session_id(args.session))
+    if args.notify_cmd == "status":
+        print(json.dumps(notify_status(store, refresh=bool(args.refresh)), ensure_ascii=False, indent=2))
+        return 0
+    if args.notify_cmd == "watch":
+        if args.background:
+            out = start_watch_background(store, poll_sec=args.poll_sec)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0 if out.get("ok") else 1
+        out = watch_until_drained(
+            store,
+            poll_sec=args.poll_sec,
+            timeout_sec=args.timeout_sec,
+            force=bool(args.force),
+        )
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out.get("ok") else 1
+    if args.notify_cmd == "send":
+        out = notify_send_if_drained(
+            store,
+            force=bool(args.force),
+            refresh=not bool(args.no_refresh),
+        )
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if out.get("ok") else 1
     return 1
 
 
@@ -560,7 +644,16 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
     if args.supervise_cmd == "stop":
         store = _open_session(root, _resolve_session_id(args.session))
         msg = stop_session_daemon(store)
-        print(json.dumps({"ok": True, "session_id": store.session_id, "result": msg}, ensure_ascii=False, indent=2))
+        from patrol.notify import maybe_start_watch_after_stop
+
+        watch = maybe_start_watch_after_stop(store)
+        print(
+            json.dumps(
+                {"ok": True, "session_id": store.session_id, "result": msg, "notify_watch": watch},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
     return 1
