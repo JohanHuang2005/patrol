@@ -79,9 +79,36 @@ Agent     = session lifecycle, engine, GPU query mechanism, guardrail enforcemen
 Skills are auto-discovered (`skills/*/skill.py`) and looked up by **capability**
 (`project_root`, `campaign`, `explore_supervision`, …), not hard-coded names.
 
+### Isolated Agent-enabled Skills
+
+Ordinary and existing Skills keep the runtime above. An external Skill can opt into the generic
+isolated Agent seam with `SkillInfo.agent_enabled=True`. Approval then creates an immutable
+`agent_lock` in `session.json` containing the selected configs, resolved trusted sources, a bounded
+manifest of the small Skill package, Agent settings, static schedule settings, and budgets.
+
+Every tick checks terminal state and budgets, verifies the frozen files before executing Skill code,
+runs deterministic `on_tick`, and accepts the optional `agent_decision` invoke/skip result. A Pi wake
+is a fresh bounded process with global/default resources, built-in tools, and context discovery
+disabled; only the frozen Skill instructions and extension are passed explicitly. Instructions and
+briefing share one byte bound. `ToolSpec` is labeled non-executable metadata in the briefing. Pi JSON events expose extension tool failures to the same bounded
+failure policy. Consecutive Skill/Pi failures are counted, back off within the
+approved schedule, and stop at the approved threshold.
+
+External mutations and `stop` use the empty per-Session `action.lock`. Stop publishes `STOP` before
+waiting on that lock, so an already-linearized mutation may finish but no mutation begins after stop
+returns until explicit resume. Resume refuses while the old daemon is still terminating. The lock
+contains no Task or Job state.
+
+Optional `agent_defaults()` and `review_summary()` hooks let that Skill propose frozen Agent settings
+and add a short authorization block to the existing draft review. They do not add commands or give
+the core knowledge of the Skill's business boundary.
+
+This is a generic loading and lifecycle seam. Infrastructure-specific commands and safety policy
+belong in the external Skill, not in `src/patrol/`.
+
 ## Audit trail (`records/<session_id>/`)
 
-SSOT layout (pinned `records_mode` at create; no legacy file-name compat):
+Records layout (pinned `records_mode` at create; no legacy file-name compat):
 
 | File | Purpose |
 |------|---------|
@@ -92,6 +119,9 @@ SSOT layout (pinned `records_mode` at create; no legacy file-name compat):
 
 `status.md` / `plan.md` are **not** persisted (render on demand).  
 Debug mode (`records_mode=debug` or create-time `PATROL_RECORDS_MODE=debug`): extra `debug/` (ticks, token usage, patrol.log, briefings). Replaces `PATROL_VERBOSE_RECORDS`.
+
+Coordination artifact: empty `action.lock` serializes stop/resume with external Skill mutations. It is
+not part of the SSOT and contains no state.
 
 Outer agents (Cursor/Codex/Claude) should use `.cursor/skills/patrol-caller` intents: **start / report / stop**.
 

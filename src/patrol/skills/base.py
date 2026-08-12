@@ -25,6 +25,9 @@ class SkillInfo:
     keywords: list[str] = field(default_factory=list)
     # Declares what the skill provides so agent code can find it without name coupling.
     capabilities: list[str] = field(default_factory=list)
+    # Opt in to the isolated Agent path. Agent-enabled skills use the fixed
+    # package resources ``SKILL.md`` and optional ``pi/index.ts``.
+    agent_enabled: bool = False
     # Filesystem path of the skill package (built-in or external); filled by registry.
     source: str = ""
 
@@ -41,6 +44,14 @@ class TriggerEvent:
     name: str
     detail: str = ""
     severity: str = "info"  # info | warning | critical
+
+
+@dataclass(frozen=True)
+class AgentDecision:
+    """A Skill's generic per-tick request to invoke or skip the Agent."""
+
+    invoke: bool
+    reason: str = ""
 
 
 @runtime_checkable

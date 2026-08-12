@@ -50,6 +50,11 @@ Primary UX is chat → `patrol-caller` skill → short plan review → daemon (s
 
 详见 [README § Bring your own skill](../README.md#bring-your-own-skill) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+若外部 Skill 声明 `agent_enabled=True`，仍使用同一组 `supervise` 命令。Draft 会展示并在
+approve 时原子冻结 provider/model/thinking、静态调度、预算，以及该 Skill 的 `skill.py`、
+`SKILL.md` 和可选 `pi/index.ts` 哈希。运行时不会加载全局 Pi extension/Skill 或 builtin
+tools；小型 Skill 包内的普通文件会一起校验（最多 512 个文件 / 32 MiB），生成物应写到包外。
+
 ### 内层 Pi（patrol / 值班）
 
 ```bash
@@ -113,8 +118,11 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_MAX_QUEUE_DEPTH` | 排队深度上限，超出则 enqueue 背压 |
 | `PATROL_RECORDS_MODE` | 创建 session 时钉死：`normal`（默认）或 `debug`；取代 `PATROL_VERBOSE_RECORDS` |
 | `PATROL_SKILL_PATHS` | 客户 skill 搜索根（`:` 分隔） |
+| `PATROL_PYTHON_BIN` | `scripts/patrol.sh` 使用的绝对 Python；启动时校验可执行且可导入 PyYAML |
+| `PATROL_NODE_BIN` | `scripts/pi.sh` 使用的绝对 Node.js；带 Pi 的 daemon 在启动前校验 |
 | `PATROL_ACTIVE_SESSION` | 外层 `supervise report/stop` 可省略 `--session` |
 | `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
+| `PATROL_LLM_PROVIDER` / `PATROL_LLM_MODEL` / `PATROL_LLM_THINKING` | Agent-enabled Skill 起草时解析；approve 后以 Session 冻结值为准 |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
 
@@ -124,6 +132,8 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 |------|----------|------|
 | **normal**（默认） | 主要 `report.md` | 最小 `session.json` + `runtime.json`；少量 `trial`/`spec_revise`；无 `debug/` |
 | **debug** | 报告 + 审计 | 完整 `journal.jsonl`、`debug/`（ticks、briefings、token…） |
+
+两种模式都可能出现空的内部 `action.lock`；它只用于把 `stop` 与外部 Skill 变更串行，不能作为状态读取。
 
 ```bash
 ./scripts/patrol.sh supervise start --records-mode debug --text "…"

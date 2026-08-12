@@ -63,13 +63,15 @@ Do not outer-poll `run tick --pi`; long runs must use the daemon.
      [--skill NAME] [--skill-path DIR] [--project-root PATH] [--records-mode normal|debug]
    ```
 5. Parse JSON: note `session_id`, set `PATROL_ACTIVE_SESSION=<session_id>`.
-6. **Keep the human-facing plan short**: prefer `plan_summary` / `review_required` (skill source, project, primary/secondary metrics, whitelist, seed, gpus) plus one or two probe sentences. **Do not** paste full `plan_md` or raw JSON (debug returns full `plan_md`).
+6. **Keep the human-facing plan short**: prefer `plan_summary` / `review_required` (skill source, project, primary/secondary metrics, whitelist, seed, gpus) plus one or two probe sentences. For an Agent-enabled Skill, also show provider/model/thinking, schedule, budgets, and its Skill-supplied authorization summary. **Do not** paste full `plan_md` or raw JSON (debug returns full `plan_md`).
 7. Before human confirmation: **do not** add `--approve`. After confirm:
    ```bash
    ./scripts/patrol.sh supervise start --text "<same or revised brief>" --skill NAME --approve --daemon
    ```
    Or: `plan approve` + `run start`.
 8. Tell the human: task is running in the background; use report for progress; stop to end. Ordinary users only need the report — not `session.json` / `journal.jsonl` (use `--records-mode debug` for debugging).
+   Stop may wait for an already-started Skill mutation; after it returns, a new mutation cannot start
+   until explicit resume. Resume refuses while the old daemon is still terminating.
 
 Scope: explore = whitelist enqueue, not classic HPO; failed runs are not auto-retried with the same config.
 
@@ -111,4 +113,6 @@ Canonical source: `.cursor/skills/patrol-caller/` in this repo.
 - Teach `enqueue` / `schedule` / `attach` / full `plan/*` `run/*` as the daily entry.
 - Recursively `tick --pi` in a patrol context.
 - Skip human review and `--approve` unless the user clearly says to approve and start.
+- Approve an Agent-enabled Skill when its trusted source, Agent settings, schedule, or budgets have
+  not been shown to the human.
 - Treat records JSON as the user UI.

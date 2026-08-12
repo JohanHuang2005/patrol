@@ -30,6 +30,7 @@ def summarize_plan(data: dict[str, Any], *, full: bool = False) -> dict[str, Any
         "skills": skills,
         "schedule": plan.get("schedule"),
         "budgets": plan.get("budgets"),
+        "agent": plan.get("agent"),
         "plan_md_path": data.get("plan_md") and "(use --full for plan_md text)",
         "hint": "Pass --full to plan get for complete JSON and plan_md body.",
     }

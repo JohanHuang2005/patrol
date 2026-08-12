@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 DEFAULT_SESSION_BUDGETS: dict[str, float | int] = {
     "max_wakeups": 1500,
+    "max_agent_decisions": 1500,
     "max_wall_hours": 96.0,
     "max_failures": 40,
 }

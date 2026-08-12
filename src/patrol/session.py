@@ -6,7 +6,10 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
+from fcntl import LOCK_EX, LOCK_UN, flock
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +27,19 @@ def _slug(text: str, max_len: int = 40) -> str:
 _SEMANTIC_CONFIG_KEYS = frozenset(
     {"proposal_notes", "project_whitelist_full", "campaign_yaml", "review_hint"}
 )
+
+
+@contextmanager
+def session_action_lock(store: SessionStore) -> Iterator[None]:
+    """Serialize a Session's externally visible actions with stop requests."""
+
+    path = Path(store.dir) / "action.lock"
+    with path.open("a", encoding="utf-8") as handle:
+        flock(handle.fileno(), LOCK_EX)
+        try:
+            yield
+        finally:
+            flock(handle.fileno(), LOCK_UN)
 
 
 @dataclass
@@ -63,6 +79,7 @@ class ScheduleSpec:
 @dataclass
 class BudgetsSpec:
     max_wakeups: int = int(DEFAULT_SESSION_BUDGETS["max_wakeups"])
+    max_agent_decisions: int = int(DEFAULT_SESSION_BUDGETS["max_agent_decisions"])
     max_wall_hours: float = float(DEFAULT_SESSION_BUDGETS["max_wall_hours"])
     max_failures: int = int(DEFAULT_SESSION_BUDGETS["max_failures"])
 
@@ -71,6 +88,23 @@ class BudgetsSpec:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> BudgetsSpec:
+        data = data or {}
+        known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+
+@dataclass
+class AgentSpec:
+    provider: str = ""
+    model: str = ""
+    thinking: str = "medium"
+    max_context_bytes: int = 32_768
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> AgentSpec:
         data = data or {}
         known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
         return cls(**{k: v for k, v in data.items() if k in known})
@@ -129,6 +163,7 @@ class Plan:
     skills: list[SkillRef] = field(default_factory=list)
     schedule: ScheduleSpec = field(default_factory=ScheduleSpec)
     budgets: BudgetsSpec = field(default_factory=BudgetsSpec)
+    agent: AgentSpec = field(default_factory=AgentSpec)
     workdir: str | None = None
     notes: str = ""
     version: int = 1
@@ -166,6 +201,7 @@ class Plan:
             "skills": skills_out,
             "schedule": self.schedule.to_dict(),
             "budgets": self.budgets.to_dict(),
+            "agent": self.agent.to_dict(),
             "workdir": self.workdir,
             "notes": intent.notes or self.notes,
             "version": self.version,
@@ -189,6 +225,7 @@ class Plan:
             skills=skills,
             schedule=ScheduleSpec.from_dict(data.get("schedule")),
             budgets=BudgetsSpec.from_dict(data.get("budgets")),
+            agent=AgentSpec.from_dict(data.get("agent")),
             workdir=data.get("workdir"),
             notes=str(data.get("notes") or intent.notes or ""),
             version=int(data.get("version") or 1),
@@ -200,7 +237,8 @@ class Plan:
         lines = [
             f"# Plan v{self.version} — 请人确认后再 approve",
             "",
-            "_一次**监督任务**对应一个 session（`records/<session_id>/`）；可执行契约见 `session.json` 的 `spec`。_",
+            "_一次**监督任务**对应一个 session（`records/<session_id>/`）；"
+            "可执行契约见 `session.json` 的 `spec`。_",
             "",
             "## Goal",
             intent.goal or self.goal or "(empty)",
@@ -217,7 +255,11 @@ class Plan:
             lines.append("- (none selected)")
         for s in self.skills:
             lines.append(f"### Skill `{s.name}`")
-            notes = intent.proposal_notes if s.name == "experiment" else (s.config or {}).get("proposal_notes")
+            notes = (
+                intent.proposal_notes
+                if s.name == "experiment"
+                else (s.config or {}).get("proposal_notes")
+            )
             if notes:
                 lines.append("")
                 lines.append("**起草说明**")
@@ -269,8 +311,15 @@ class Plan:
             "",
             "## Budgets",
             f"- max_wakeups: {self.budgets.max_wakeups}",
+            f"- max_agent_decisions: {self.budgets.max_agent_decisions}",
             f"- max_wall_hours: {self.budgets.max_wall_hours}",
             f"- max_failures: {self.budgets.max_failures}",
+            "",
+            "## Agent",
+            f"- provider: `{self.agent.provider}`",
+            f"- model: `{self.agent.model}`",
+            f"- thinking: `{self.agent.thinking}`",
+            f"- max_context_bytes: {self.agent.max_context_bytes}",
         ]
         if self.workdir:
             lines += ["", "## Workdir", self.workdir]
@@ -287,6 +336,7 @@ class SessionMeta:
     updated_at: float
     approved_at: float | None = None
     wakeups: int = 0
+    agent_decisions: int = 0
     failures: int = 0
     stopped_reason: str | None = None
     created_at_cst: str | None = None
@@ -337,7 +387,9 @@ class SessionStore:
         if not store.dir.is_dir():
             raise FileNotFoundError(f"session not found: {store.dir}")
         if not store.session_path.exists():
-            raise FileNotFoundError(f"session.json missing (new layout required): {store.session_path}")
+            raise FileNotFoundError(
+                f"session.json missing (new layout required): {store.session_path}"
+            )
         return store
 
     def ensure(self) -> None:
@@ -419,12 +471,15 @@ class SessionStore:
             "updated_at": now,
             "approved_at": None,
             "wakeups": 0,
+            "agent_decisions": 0,
             "failures": 0,
             "stopped_reason": None,
             "brief": "",
             "intent": PlanIntent().to_dict(),
             "schedule": ScheduleSpec().to_dict(),
             "budgets": BudgetsSpec().to_dict(),
+            "agent": AgentSpec().to_dict(),
+            "agent_lock": None,
             "skills": [],
             "draft_spec": {},
             "spec": {},
@@ -463,7 +518,11 @@ class SessionStore:
         skills_raw = list(doc.get("skills") or [])
         draft_spec = dict(doc.get("draft_spec") or {})
         frozen = dict(doc.get("spec") or {})
-        use_spec = frozen if status in ("approved", "running", "stopped", "completed") and frozen else draft_spec
+        use_spec = (
+            frozen
+            if status in ("approved", "running", "stopped", "completed") and frozen
+            else draft_spec
+        )
         skills: list[SkillRef] = []
         if use_spec:
             # Preserve skill order from skills list when present
@@ -488,6 +547,7 @@ class SessionStore:
             skills=skills,
             schedule=ScheduleSpec.from_dict(doc.get("schedule")),
             budgets=BudgetsSpec.from_dict(doc.get("budgets")),
+            agent=AgentSpec.from_dict(doc.get("agent")),
             workdir=doc.get("workdir"),
             notes=str(doc.get("notes") or intent.notes or ""),
             version=int(doc.get("version") or 1),
@@ -516,6 +576,7 @@ class SessionStore:
                 "intent": intent.to_dict(),
                 "schedule": plan.schedule.to_dict(),
                 "budgets": plan.budgets.to_dict(),
+                "agent": plan.agent.to_dict(),
                 "skills": [{"name": s.name, "config": dict(s.config)} for s in plan.skills],
                 "draft_spec": draft_spec,
                 "workdir": plan.workdir,
@@ -534,7 +595,9 @@ class SessionStore:
             hist_dir = self.ensure_subdir("debug") / "plan_history"
             hist_dir.mkdir(parents=True, exist_ok=True)
             hist = hist_dir / f"v{plan.version}_{int(time.time())}.json"
-            hist.write_text(json.dumps(plan.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            hist.write_text(
+                json.dumps(plan.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
 
     def freeze_spec_from_draft(self) -> None:
         """Copy draft_spec → spec at approve time."""
@@ -560,6 +623,7 @@ class SessionStore:
             updated_at=float(doc.get("updated_at") or time.time()),
             approved_at=doc.get("approved_at"),
             wakeups=int(doc.get("wakeups") or 0),
+            agent_decisions=int(doc.get("agent_decisions") or 0),
             failures=int(doc.get("failures") or 0),
             stopped_reason=doc.get("stopped_reason"),
             created_at_cst=doc.get("created_at_cst"),
@@ -584,6 +648,7 @@ class SessionStore:
                 "updated_at": meta.updated_at,
                 "approved_at": meta.approved_at,
                 "wakeups": meta.wakeups,
+                "agent_decisions": meta.agent_decisions,
                 "failures": meta.failures,
                 "stopped_reason": meta.stopped_reason,
                 "created_at_cst": meta.created_at_cst,
@@ -594,6 +659,42 @@ class SessionStore:
         )
         self._records_mode = str(doc["records_mode"])
         self._write_session_doc(doc)
+
+    def save_agent_lock(self, lock: dict[str, Any] | None) -> None:
+        doc = self._load_session_doc() or self._empty_doc()
+        doc["agent_lock"] = lock
+        self._write_session_doc(doc)
+
+    def approve_plan(
+        self,
+        plan: Plan,
+        meta: SessionMeta,
+        agent_lock: dict[str, Any] | None,
+    ) -> None:
+        """Atomically persist the approved plan and its optional Agent boundary."""
+
+        doc = self._load_session_doc() or self._empty_doc()
+        approved = plan.to_dict()
+        skills = list(approved["skills"])
+        spec = {str(row["name"]): dict(row.get("config") or {}) for row in skills}
+        meta.updated_at = time.time()
+        doc.update(
+            {
+                **approved,
+                **meta.to_dict(),
+                "skills": skills,
+                "draft_spec": spec,
+                "spec": spec,
+                "agent_lock": agent_lock,
+            }
+        )
+        self._records_mode = meta.records_mode
+        self._write_session_doc(doc)
+
+    def load_agent_lock(self) -> dict[str, Any] | None:
+        doc = self._load_session_doc()
+        raw = (doc or {}).get("agent_lock")
+        return dict(raw) if isinstance(raw, dict) else None
 
     def save_schedule(self, schedule: ScheduleSpec) -> None:
         doc = self._load_session_doc() or self._empty_doc()

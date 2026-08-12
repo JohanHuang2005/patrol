@@ -326,9 +326,9 @@ def _guess_project_root(nl: str, patrol_root: Path) -> str | None:
                 return str(path.resolve())
 
     # Bare "examples/foo" style
-    m = re.search(r"(examples/[\w\-]+)", nl)
-    if m:
-        rel = m.group(1)
+    examples_match = re.search(r"(examples/[\w\-]+)", nl)
+    if examples_match:
+        rel = examples_match.group(1)
         if (patrol_root / rel / "patrol.project.yaml").is_file():
             return rel
 

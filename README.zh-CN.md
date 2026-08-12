@@ -98,6 +98,13 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 
 多指标时：第一个作主指标（排序用），其余进 `secondary_metrics`（报告里展示）。
 
+需要独立 Agent 工具的外部 Skill 可以直接选择隔离执行模式，不增加新的 CLI。Patrol 只冻结并加载
+该可信 Skill 的 `SKILL.md` 和可选 `pi/index.ts`；详见
+[贡献指南](docs/CONTRIBUTING.md#optional-isolated-agent-execution)。
+
+`stop` 与 Skill 变更动作串行：等待已开始的动作结束，并阻止新动作，直到显式 resume。
+旧 daemon 尚在退出时，resume 会拒绝启动。
+
 ---
 
 ## 应用场景（示例项目）

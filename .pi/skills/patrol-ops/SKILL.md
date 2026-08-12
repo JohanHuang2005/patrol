@@ -9,7 +9,13 @@ description: patrol NL session tools for Pi — plan, approve, run, enqueue, rep
 
 **Outer agents (Cursor/Codex/Claude):** use project skill `.cursor/skills/patrol-caller` with intents `start` / `report` / `stop` only. This `patrol-ops` skill is the **inner** Pi patrol/ops surface.
 
+This global Skill and `.pi/extensions/patrol` serve the existing built-in experiment path. An
+external `agent_enabled=True` Skill runs in a fresh isolated Pi process instead: globals, default
+Skills, context files, and builtin tools are disabled, and only its approved `SKILL.md` plus optional
+`pi/index.ts` are loaded. Do not assume the tools below exist in that isolated process.
+
 Sessions may bind **built-in** skills (`experiment`, `download`) or **customer** skills discovered via `PATROL_SKILL_PATHS` / `--skill-path` / `~/.patrol/skills/`. Respect the frozen `spec` for whichever skill was approved.
+For Agent-enabled customer Skills, `stop` and external mutations are serialized by Patrol; never bypass the Session action boundary.
 
 Supported tools:
 

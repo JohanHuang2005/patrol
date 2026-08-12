@@ -73,6 +73,7 @@ def list_skills() -> list[SkillInfo]:
                 description=info.description,
                 keywords=list(info.keywords or []),
                 capabilities=list(info.capabilities or []),
+                agent_enabled=bool(info.agent_enabled),
                 source=sources.get(name, info.source or ""),
             )
         )
@@ -136,7 +137,9 @@ def suggest_skills(nl: str, *, top_k: int = 2) -> list[tuple[str, float]]:
     return picked
 
 
-def draft_skill_configs(nl: str, skill_names: list[str], ctx: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def draft_skill_configs(
+    nl: str, skill_names: list[str], ctx: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
     ctx = ctx or {}
     out: list[dict[str, Any]] = []
     for name in skill_names:

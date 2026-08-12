@@ -98,6 +98,14 @@ Minimal template: [examples/external_skill_stub](examples/external_skill_stub/).
 
 With multiple metrics, the first is primary (ranking); the rest are `secondary_metrics` (shown in reports).
 
+External Skills that need their own isolated Agent tools can opt in without another CLI. Patrol
+freezes and loads only that trusted Skill's `SKILL.md` and optional `pi/index.ts`; see
+[Contributing](docs/CONTRIBUTING.md#optional-isolated-agent-execution).
+
+`stop` is serialized with Skill mutations: it waits for any already-started mutation and prevents a
+later mutation from starting until an explicit resume. Resume refuses while the prior daemon is
+still terminating.
+
 ---
 
 ## Example projects

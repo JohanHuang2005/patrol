@@ -180,12 +180,13 @@ class GenericAdapter(ExperimentAdapter):
             )
 
     def sync_registry(self) -> str:
+        runs = sorted(p.name for p in self.project.runs_root.glob("*") if p.is_dir())
         index = {
             "project": self.project.name,
             "runs_root": str(self.project.runs_root),
-            "runs": sorted(p.name for p in self.project.runs_root.glob("*") if p.is_dir()),
+            "runs": runs,
             "synced_at": time.time(),
         }
         path = self.project.runs_root / "index.json"
         path.write_text(json.dumps(index, indent=2), encoding="utf-8")
-        return f"wrote {path} n={len(index['runs'])}"
+        return f"wrote {path} n={len(runs)}"

@@ -80,6 +80,16 @@
 2. Run tick without Pi: `patrol run tick --session <id>` (no `--pi`). 外层日常请用 `supervise report`，勿轮询 `tick --pi`。
 3. Check `scripts/pi.sh` and local LLM reachability.
 
+## Agent Skill approval / integrity failure
+
+- `plan approve` 报 Skill config、provider/model、trusted root 或资源错误：这是 hard failure；
+  Session 仍为 drafting。修正后重新 review/approve。
+- Session 以 `skill_integrity: ...` 停止：批准后的 `skill.py`、`SKILL.md`、可选
+  `pi/index.ts`，或冻结的任务/设置发生了变化。Patrol 不会热加载。恢复原批准内容，或用
+  新内容新建并重新批准 Session。
+- 连续 provider/tool failure 达到冻结的 `max_failures` 会停止；中间的 skip tick 不会清空
+  失败计数。先修复 provider/tool，再新建 Session。
+
 ## `patrol enqueue` rejected
 
 **Symptom**: CLI returns `ok: false`, hint `check journal.jsonl trial events`.
@@ -126,6 +136,22 @@ patrol run resume --session <id> --foreground --no-pi
 ```
 
 Refuses `drafting` sessions. Clears `STOP` flag; restarts daemon if not already running.
+An empty `action.lock` is normal. Do not delete or interpret it while a Session may be active; stop
+uses it to wait for an already-started external Skill mutation and block later mutations.
+
+### Daemon fails before startup: Python or Node is unavailable
+
+Pin the executables instead of changing `PATH` around an already approved Session:
+
+```bash
+PATROL_PYTHON_BIN=/absolute/python3 \
+PATROL_NODE_BIN=/absolute/node \
+  ./scripts/patrol.sh run start --session <id>
+```
+
+`patrol.sh` checks that the selected Python can import PyYAML. A Pi-enabled daemon checks Node before
+spawning, and `pi.sh` invokes that exact binary. Fix the reported path or installation and resume the
+same Session; no tick or external action has run when this preflight fails.
 
 ## Attach existing run
 
@@ -139,6 +165,8 @@ Then enqueue explore from attach run (requires `seed_queue` or prior launch bloc
 
 - `project_root` missing — include `examples/<name>` in NL.
 - Empty whitelist — check `patrol.project.yaml` and NL knob mentions.
+- Agent-enabled Skill — also check its configured trusted root, required `SKILL.md`, optional
+  `pi/index.ts`, and the provider/model shown in the review.
 
 ## Tests / smoke
 

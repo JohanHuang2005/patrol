@@ -20,12 +20,21 @@ if [[ ! -x "$PI_BIN" ]]; then
   exit 1
 fi
 
+NODE_BIN="${PATROL_NODE_BIN:-}"
+if [[ -z "$NODE_BIN" ]]; then
+  NODE_BIN="$(command -v node || true)"
+fi
+if [[ -z "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
+  echo "node not found; set PATROL_NODE_BIN to an executable Node.js binary" >&2
+  exit 1
+fi
+
 # Subcommands must come first; --approve belongs after them.
 case "${1:-}" in
   install|remove|uninstall|update|list|config)
-    exec "$PI_BIN" "$@" --approve
+    exec "$NODE_BIN" "$PI_BIN" "$@" --approve
     ;;
   *)
-    exec "$PI_BIN" --approve "$@"
+    exec "$NODE_BIN" "$PI_BIN" --approve "$@"
     ;;
 esac

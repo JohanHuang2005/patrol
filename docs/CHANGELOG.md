@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add an opt-in trusted external-Skill Agent path with hard approval validation, frozen resources
+  and model settings, isolated fresh Pi decisions, invoke/skip ticks, and pre-action budget/failure
+  enforcement without changing the CLI. External Skills may propose frozen Agent defaults and a
+  short authorization block through optional hooks on the existing draft review.
+- Serialize external Skill mutations with Session stop requests through an internal action lock, so
+  stop waits for an already-started mutation and prevents later mutations.
+
 ## 2.2.0 — 2026-08-10
 
 Public open-source polish after the v1 line.

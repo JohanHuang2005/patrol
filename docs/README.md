@@ -23,6 +23,7 @@ Day to day, read **`report.md`**; JSON is engine state.
 |-----|------|
 | [CONTRIBUTING.md](CONTRIBUTING.md) § Customer / external skills | Layout, `PATROL_SKILL_PATHS`, `--skill` |
 | [../examples/external_skill_stub/](../examples/external_skill_stub/) | Runnable minimal plugin |
+| [CONTRIBUTING.md](CONTRIBUTING.md) § Optional isolated Agent execution | Trusted Agent instructions/tools through the same supervision CLI |
 | [../src/patrol/skills/experiment/SKILL.md](../src/patrol/skills/experiment/SKILL.md) | Built-in experiment skill |
 | [../src/patrol/skills/download/SKILL.md](../src/patrol/skills/download/SKILL.md) | Built-in download skill |
 
@@ -37,7 +38,11 @@ Example phrasing: “Use my `my-tune` skill to supervise a project, optimize met
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
 | [SECURITY.md](SECURITY.md) / [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Security & conduct |
 
-**Inner Pi**: [`.pi/skills/patrol-ops`](../.pi/skills/patrol-ops/SKILL.md).
+**Inner Pi**: [`.pi/skills/patrol-ops`](../.pi/skills/patrol-ops/SKILL.md). Agent-enabled
+external Skills are isolated from that global setup; see
+[CONTRIBUTING.md](CONTRIBUTING.md#optional-isolated-agent-execution).
+Session `stop` and external Skill mutations share an internal `action.lock`; this is coordination,
+not lifecycle state or a user-facing record. Mutations remain stopped until explicit resume.
 
 ## Terms
 

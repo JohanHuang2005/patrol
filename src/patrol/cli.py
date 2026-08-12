@@ -3,12 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-
-from patrol.env import env_get
 import subprocess
 import sys
 from pathlib import Path
 
+from patrol.env import env_get
 from patrol.plan import plan_approve, plan_get, plan_get_for_cli, plan_revise, plan_start
 from patrol.report_final import generate_report
 from patrol.runtime import (
@@ -17,10 +16,11 @@ from patrol.runtime import (
     run_session_tick,
     stop_session_daemon,
     summarize_tick_result,
+    validate_daemon_environment,
 )
 from patrol.schedule import set_interval
 from patrol.session import SessionStore
-from patrol.skills import configure_skill_paths, list_skills
+from patrol.skills import configure_skill_paths, get_skill, list_skills
 from patrol.skills.discovery import skill_source
 
 
@@ -43,7 +43,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         dest="global_skill_paths",
-        help="Extra directory of customer skills (repeatable; also PATROL_SKILL_PATHS / ~/.patrol/skills)",
+        help=(
+            "Extra directory of customer skills "
+            "(repeatable; also PATROL_SKILL_PATHS / ~/.patrol/skills)"
+        ),
     )
     sub = p.add_subparsers(dest="cmd", required=True)
     # NOTE: top-level commands include enqueue, update-hardware, attach, …
@@ -78,7 +81,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("skills", help="List available skills")
     # Note: use global --skill-path before subcommand, e.g. patrol --skill-path DIR skills
-
 
     run_p = sub.add_parser("run", help="Run an approved session")
     run_sub = run_p.add_subparsers(dest="run_cmd", required=True)
@@ -154,7 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     rec = sub.add_parser("records", help="Manage records/ sessions")
     rec_sub = rec.add_subparsers(dest="records_cmd", required=True)
     rc = rec_sub.add_parser("cleanup", help="Clean old/failed/dry sessions and bulky logs")
-    rc.add_argument("--apply", action="store_true", help="Actually delete/trim (default is dry-run)")
+    rc.add_argument(
+        "--apply", action="store_true", help="Actually delete/trim (default is dry-run)"
+    )
     rc.add_argument("--max-age-days", type=float, default=30.0)
     rc.add_argument("--no-failed", action="store_true")
     rc.add_argument("--no-stopped", action="store_true")
@@ -166,7 +170,9 @@ def build_parser() -> argparse.ArgumentParser:
     # Thin outer intents for Cursor/Codex caller skill (start / report / stop)
     sup = sub.add_parser("supervise", help="Outer intents: start | report | stop")
     sup_sub = sup.add_subparsers(dest="supervise_cmd", required=True)
-    ss = sup_sub.add_parser("start", help="Draft plan, print review fields, optionally approve+daemon")
+    ss = sup_sub.add_parser(
+        "start", help="Draft plan, print review fields, optionally approve+daemon"
+    )
     ss.add_argument("--text", required=True)
     ss.add_argument("--skill", action="append", dest="skills", default=None)
     ss.add_argument("--skill-path", action="append", default=[], dest="skill_paths")
@@ -200,7 +206,21 @@ def _resolve_session_id(explicit: str | None) -> str:
 
 
 def _open_session(root: Path, session_id: str) -> SessionStore:
-    return SessionStore.open(root, session_id)
+    store = SessionStore.open(root, session_id)
+    lock = store.load_agent_lock()
+    if lock is not None:
+        from patrol.agent_resources import AgentIntegrityError, activate_frozen_skill_roots
+
+        try:
+            activate_frozen_skill_roots(lock)
+        except (AgentIntegrityError, KeyError, OSError, ValueError) as error:
+            meta = store.load_meta()
+            if meta is not None and meta.status not in ("stopped", "completed"):
+                meta.status = "stopped"
+                meta.stopped_reason = f"skill_integrity: {str(error)[:500]}"
+                store.save_meta(meta)
+            raise RuntimeError(f"Agent Skill integrity failure: {error}") from error
+    return store
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -233,21 +253,33 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n---\nsession={store.session_id}")
             print(f"dir={store.dir}")
             print(f"records_mode={store.records_mode}")
-            print("Next: review plan → `patrol plan revise --session ...` or `patrol plan approve --session ...`")
+            print(
+                "Next: review plan → `patrol plan revise --session ...` or "
+                "`patrol plan approve --session ...`"
+            )
             return 0
         store = _open_session(root, args.session)
         if args.plan_cmd == "revise":
             plan_revise(store, args.text, skills=args.skills)
             print(store.render_plan_md())
-            print(f"\n---\nsession={store.session_id} version={store.load_plan().version if store.load_plan() else '?'}")
+            saved_plan = store.load_plan()
+            version = saved_plan.version if saved_plan else "?"
+            print(f"\n---\nsession={store.session_id} version={version}")
             return 0
         if args.plan_cmd == "approve":
             plan_approve(store)
             print(f"approved session={store.session_id}")
-            print("Next: `patrol run tick --session ...` or `patrol run start --session ... --foreground`")
+            print(
+                "Next: `patrol run tick --session ...` or "
+                "`patrol run start --session ... --foreground`"
+            )
             return 0
         if args.plan_cmd == "get":
-            print(json.dumps(plan_get_for_cli(store, full=bool(args.full)), ensure_ascii=False, indent=2))
+            print(
+                json.dumps(
+                    plan_get_for_cli(store, full=bool(args.full)), ensure_ascii=False, indent=2
+                )
+            )
             return 0
         return 1
 
@@ -255,7 +287,13 @@ def main(argv: list[str] | None = None) -> int:
         store = _open_session(root, args.session)
         if args.run_cmd == "tick":
             result = run_session_tick(store, invoke_pi=bool(args.pi))
-            print(json.dumps(summarize_tick_result(result, full=bool(args.full)), ensure_ascii=False, indent=2))
+            print(
+                json.dumps(
+                    summarize_tick_result(result, full=bool(args.full)),
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
             return 0
         if args.run_cmd == "stop":
             print(stop_session_daemon(store))
@@ -270,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.run_cmd == "start":
             invoke_pi = not bool(args.no_pi)
+            validate_daemon_environment(store, invoke_pi=invoke_pi)
             if args.foreground:
                 run_session_daemon(store, invoke_pi=invoke_pi)
                 return 0
@@ -298,7 +337,14 @@ def main(argv: list[str] | None = None) -> int:
                 + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else ""),
             }
             with log.open("a", encoding="utf-8") as fh:
-                subprocess.Popen(cmd, cwd=str(root), env=env, stdout=fh, stderr=subprocess.STDOUT)
+                subprocess.Popen(
+                    cmd,
+                    cwd=str(root),
+                    env=env,
+                    stdout=fh,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
             print(f"started background session={store.session_id} log={log}")
             return 0
         return 1
@@ -486,13 +532,19 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
         skill_rows: list[dict] = []
         if plan:
             for ref in plan.skills:
+                selected_skill = get_skill(ref.name)
+                agent_enabled = bool(selected_skill.describe().agent_enabled)
                 skill_rows.append(
                     {
                         "name": ref.name,
                         "source": ref.config.get("skill_source") or skill_source(ref.name) or "",
+                        "agent_enabled": agent_enabled,
                     }
                 )
-                if ref.config.get("project_root") is not None or ref.config.get("whitelist") is not None:
+                if (
+                    ref.config.get("project_root") is not None
+                    or ref.config.get("whitelist") is not None
+                ):
                     obj = ref.config.get("objective") or {}
                     review = {
                         "project_root": ref.config.get("project_root"),
@@ -502,9 +554,26 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
                         "seed": ref.config.get("seed"),
                         "gpus": ref.config.get("gpus"),
                         "skill": ref.name,
-                        "skill_source": ref.config.get("skill_source") or skill_source(ref.name) or "",
+                        "skill_source": ref.config.get("skill_source")
+                        or skill_source(ref.name)
+                        or "",
                     }
                     break
+            if not review and any(row["agent_enabled"] for row in skill_rows):
+                review = {
+                    "agent": plan.agent.to_dict(),
+                    "schedule": plan.schedule.to_dict(),
+                    "budgets": plan.budgets.to_dict(),
+                }
+                for ref in plan.skills:
+                    selected_skill = get_skill(ref.name)
+                    render = getattr(selected_skill, "review_summary", None)
+                    if not callable(render):
+                        continue
+                    rendered = render(ref.config)
+                    if not isinstance(rendered, dict):
+                        raise RuntimeError(f"{ref.name}.review_summary must return a mapping")
+                    review.update(rendered)
         plan_summary = _short_plan_summary(review, skill_rows, store.session_id)
         out: dict = {
             "ok": True,
@@ -541,7 +610,11 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
                 )
                 out["status"] = "running" if rc == 0 else "approve_ok_daemon_failed"
                 out["daemon_rc"] = rc
-            out["hint"] = "Approved." + (" Daemon start requested." if args.daemon else " Start daemon with patrol run start.")
+            out["hint"] = "Approved." + (
+                " Daemon start requested."
+                if args.daemon
+                else " Start daemon with patrol run start."
+            )
         print(json.dumps(out, ensure_ascii=False, indent=2))
         os.environ["PATROL_ACTIVE_SESSION"] = store.session_id
         return 0
@@ -560,7 +633,13 @@ def _cmd_supervise(root: Path, args: argparse.Namespace) -> int:
     if args.supervise_cmd == "stop":
         store = _open_session(root, _resolve_session_id(args.session))
         msg = stop_session_daemon(store)
-        print(json.dumps({"ok": True, "session_id": store.session_id, "result": msg}, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {"ok": True, "session_id": store.session_id, "result": msg},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
     return 1
@@ -575,6 +654,21 @@ def _short_plan_summary(review: dict, skill_rows: list[dict], session_id: str) -
             lines.append(f"skill: {s.get('name')} ({src})")
     if not review:
         lines.append("(no experiment review fields yet)")
+        return "\n".join(lines)
+    if review.get("agent"):
+        agent = review["agent"]
+        schedule = review.get("schedule") or {}
+        lines.append(
+            f"agent: {agent.get('provider')}/{agent.get('model')} thinking={agent.get('thinking')}"
+        )
+        lines.append(
+            "schedule_sec: "
+            f"initial={schedule.get('initial_interval_sec')} "
+            f"min={schedule.get('min_interval_sec')} max={schedule.get('max_interval_sec')}"
+        )
+        lines.append(f"budgets: {review.get('budgets')}")
+        for line in review.get("summary_lines") or []:
+            lines.append(str(line)[:1000])
         return "\n".join(lines)
     obj = review.get("objective") or {}
     lines.append(f"project_root: {review.get('project_root')}")

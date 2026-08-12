@@ -7,6 +7,13 @@
 
 接好契约后，用聊天或 `supervise start` 开任务；日常看 `report.md`。客户自有 skill 见 [CONTRIBUTING.md](CONTRIBUTING.md) / [external_skill_stub](../examples/external_skill_stub/)。
 
+本页只约束内置 `experiment` Skill。外部 Agent-enabled Skill 的业务契约由它自己的
+`SKILL.md`/config 定义；Patrol core 只冻结并隔离执行这些资源，不会强制它使用
+`patrol.project.yaml`、`metrics.jsonl` 或本页字段。
+
+Patrol core 只额外提供通用动作线性化：外部 Skill 变更与 `stop` 共用空的
+`action.lock`。该文件不是业务契约、结果或 Session 状态来源。
+
 ## 术语
 
 | 用户概念 | patrol 实现 |

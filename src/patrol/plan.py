@@ -6,12 +6,19 @@ import time
 from pathlib import Path
 from typing import Any
 
-from patrol.session import Plan, SessionMeta, SessionStore, SkillRef
-from patrol.skills import draft_skill_configs, get_skill, list_skills, plan_skill_ref, suggest_skills
-from patrol.skills.base import CAP_CAMPAIGN, CAP_DOWNLOAD, CAP_PROJECT_ROOT, apply_nl_schedule_hints
-from patrol.defaults import apply_nl_budget_hints, propose_campaign_budgets
-from patrol.transcript import append_event
+from patrol.agent_resources import build_agent_lock, resolve_agent_spec
 from patrol.changes import record_change
+from patrol.defaults import apply_nl_budget_hints, propose_campaign_budgets
+from patrol.session import Plan, SessionMeta, SessionStore, SkillRef
+from patrol.skills import (
+    draft_skill_configs,
+    get_skill,
+    list_skills,
+    plan_skill_ref,
+    suggest_skills,
+)
+from patrol.skills.base import CAP_CAMPAIGN, CAP_DOWNLOAD, CAP_PROJECT_ROOT, apply_nl_schedule_hints
+from patrol.transcript import append_event
 
 # Human-reviewed experiment fields: immutable after approve (patrol/enqueue cannot rewrite).
 LOCKED_AFTER_APPROVE = frozenset({"whitelist", "objective", "gpus", "seed", "project_root"})
@@ -39,10 +46,7 @@ def plan_start(
     )
     store.save_meta(meta)
 
-    if skills:
-        chosen = [(s, 1.0) for s in skills]
-    else:
-        chosen = suggest_skills(text)
+    chosen = [(s, 1.0) for s in skills] if skills else suggest_skills(text)
 
     ctx: dict[str, Any] = {"patrol_root": str(patrol_root)}
     if project_root:
@@ -51,10 +55,27 @@ def plan_start(
         ctx["workdir"] = workdir
 
     skill_payloads = draft_skill_configs(text, [n for n, _ in chosen], ctx)
+    agent = resolve_agent_spec(patrol_root)
+    selected_agent_defaults: list[dict[str, Any]] = []
+    for name, _ in chosen:
+        provider = getattr(get_skill(name), "agent_defaults", None)
+        if callable(provider):
+            defaults = provider()
+            if not isinstance(defaults, dict):
+                raise ValueError(f"{name}.agent_defaults must return a mapping")
+            selected_agent_defaults.append(dict(defaults))
+    if selected_agent_defaults:
+        if any(item != selected_agent_defaults[0] for item in selected_agent_defaults[1:]):
+            raise ValueError("selected Agent Skills require conflicting Agent defaults")
+        from patrol.session import AgentSpec
+
+        agent = AgentSpec.from_dict(selected_agent_defaults[0])
+
     plan = Plan(
         goal=text.strip().split("\n")[0][:500],
         success_criteria=_default_success_criteria(text, [n for n, _ in chosen]),
         skills=[SkillRef(name=p["name"], config=p["config"]) for p in skill_payloads],
+        agent=agent,
         workdir=workdir,
         notes=_selection_notes(chosen),
         version=1,
@@ -95,6 +116,8 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
     meta = store.load_meta()
     status = str(meta.status) if meta else "drafting"
     post_approve = status in _POST_APPROVE_STATUSES
+    if post_approve and store.load_agent_lock() is not None:
+        raise RuntimeError("approved Agent session is immutable; start a new session")
 
     if skills:
         chosen_names = skills
@@ -143,6 +166,7 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         skills=new_skills,
         schedule=prev.schedule,
         budgets=prev.budgets,
+        agent=prev.agent,
         workdir=prev.workdir,
         notes=prev.notes,
         version=prev.version + 1,
@@ -154,7 +178,8 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
     # Post-approve: human-reviewed fields stay frozen; whitelist expansion is disabled.
     if post_approve:
         for ref in plan.skills:
-            prev_cfg = (prev_by_name.get(ref.name).config if ref.name in prev_by_name else {}) or {}
+            previous = prev_by_name.get(ref.name)
+            prev_cfg = (previous.config if previous is not None else {}) or {}
             for k in LOCKED_AFTER_APPROVE:
                 if k in prev_cfg:
                     ref.config[k] = _copy_locked_value(prev_cfg[k])
@@ -165,12 +190,15 @@ def plan_revise(store: SessionStore, text: str, *, skills: list[str] | None = No
         warnings.append(
             "ignored_locked_fields="
             + ",".join(uniq)
-            + " (immutable after approve; use patrol_enqueue within whitelist or start a new session)"
+            + " (immutable after approve; use patrol_enqueue within whitelist "
+            "or start a new session)"
         )
     for ref in plan.skills:
         warnings.extend(get_skill(ref.name).validate_config(ref.config))
     if warnings:
-        plan.notes = (plan.notes + f"\n\nValidation warnings (v{plan.version}):\n- " + "\n- ".join(warnings)).strip()
+        plan.notes = (
+            plan.notes + f"\n\nValidation warnings (v{plan.version}):\n- " + "\n- ".join(warnings)
+        ).strip()
 
     if meta and not post_approve:
         meta.status = "drafting"
@@ -219,14 +247,30 @@ def plan_approve(store: SessionStore) -> Plan:
     plan = store.load_plan()
     if plan is None:
         raise RuntimeError("no plan")
+    from patrol.schedule import DEFAULT_POLICY
+
+    sch = plan.schedule
+    if sch.current_interval_sec is None:
+        sch.current_interval_sec = sch.initial_interval_sec
+    if sch.next_wake_at is None:
+        sch.next_wake_at = time.time()  # wake immediately on start
+    if not sch.policy:
+        sch.policy = dict(DEFAULT_POLICY)
+    plan.schedule = sch
     errs: list[str] = []
     for ref in plan.skills:
         errs.extend(get_skill(ref.name).validate_config(ref.config))
-    # soft approve: allow with warnings but block hard missing skills
     if not plan.skills:
         raise RuntimeError("cannot approve: no skills selected")
     if not plan.goal.strip():
         raise RuntimeError("cannot approve: empty goal")
+    errs.extend(_validate_schedule_and_budgets(plan))
+    if errs:
+        raise RuntimeError("cannot approve: " + "; ".join(errs))
+    try:
+        agent_lock = build_agent_lock(plan)
+    except ValueError as error:
+        raise RuntimeError(f"cannot approve: {error}") from error
 
     meta = store.load_meta() or SessionMeta(
         session_id=store.session_id,
@@ -236,17 +280,8 @@ def plan_approve(store: SessionStore) -> Plan:
     )
     meta.status = "approved"
     meta.approved_at = time.time()
-    store.save_meta(meta)
-
-    sch = plan.schedule
-    if sch.current_interval_sec is None:
-        sch.current_interval_sec = sch.initial_interval_sec
-    if sch.next_wake_at is None:
-        sch.next_wake_at = time.time()  # wake immediately on start
-    store.save_schedule(sch)
     plan.schedule = sch
-    store.save_plan(plan, snapshot=True)
-    store.freeze_spec_from_draft()
+    store.approve_plan(plan, meta, agent_lock)
     # Materialize in-memory campaign (debug may export yaml)
     from patrol.skills import plan_skill_ref as _plan_skill_ref
 
@@ -261,14 +296,27 @@ def plan_approve(store: SessionStore) -> Plan:
 
     append_event(store, role="system", content="Plan approved", event_type="plan_approve")
     record_change(store, kind="plan_approve", summary="Plan approved", payload=plan.to_dict())
-    if errs:
-        append_event(
-            store,
-            role="system",
-            content="Approved with validation warnings: " + "; ".join(errs),
-            event_type="plan_approve_warnings",
-        )
     return plan
+
+
+def _validate_schedule_and_budgets(plan: Plan) -> list[str]:
+    errors: list[str] = []
+    schedule = plan.schedule
+    if schedule.min_interval_sec <= 0:
+        errors.append("schedule min_interval_sec must be positive")
+    if schedule.max_interval_sec < schedule.min_interval_sec:
+        errors.append("schedule max_interval_sec must be >= min_interval_sec")
+    if schedule.initial_interval_sec <= 0:
+        errors.append("schedule initial_interval_sec must be positive")
+    if plan.budgets.max_wakeups <= 0:
+        errors.append("budget max_wakeups must be positive")
+    if plan.budgets.max_agent_decisions <= 0:
+        errors.append("budget max_agent_decisions must be positive")
+    if plan.budgets.max_wall_hours <= 0:
+        errors.append("budget max_wall_hours must be positive")
+    if plan.budgets.max_failures <= 0:
+        errors.append("budget max_failures must be positive")
+    return errors
 
 
 def plan_get(store: SessionStore) -> dict[str, Any]:

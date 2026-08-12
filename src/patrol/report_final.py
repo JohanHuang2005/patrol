@@ -55,7 +55,8 @@ def generate_report(store: SessionStore) -> dict[str, str]:
             ]
     if plan:
         for ref in plan.skills:
-            obj = (ref.config or {}).get("objective") or {}
+            raw_objective = (ref.config or {}).get("objective")
+            obj = raw_objective if isinstance(raw_objective, dict) else {}
             secs = obj.get("secondary_metrics") or []
             src = (ref.config or {}).get("skill_source")
             if src or secs:
@@ -73,7 +74,8 @@ def generate_report(store: SessionStore) -> dict[str, str]:
                     for s in secs:
                         if isinstance(s, dict):
                             lines.append(
-                                f"  - `{s.get('name')}` (higher_is_better={s.get('higher_is_better')})"
+                                f"  - `{s.get('name')}` "
+                                f"(higher_is_better={s.get('higher_is_better')})"
                             )
                         else:
                             lines.append(f"  - `{s}`")
@@ -112,7 +114,8 @@ def generate_report(store: SessionStore) -> dict[str, str]:
             lines.append("_None._")
         else:
             for row in revises[-20:]:
-                lines.append(f"- `{row.get('ts_cst')}` {row.get('summary') or row.get('change_kind')}")
+                summary = row.get("summary") or row.get("change_kind")
+                lines.append(f"- `{row.get('ts_cst')}` {summary}")
         lines.append("")
 
         lines += ["## Trials (enqueue decisions)", ""]
@@ -172,7 +175,13 @@ def generate_report(store: SessionStore) -> dict[str, str]:
     return out
 
 
-def _maybe_write_canvas(store: SessionStore, goal: str, status: str, n_events: int, n_changes: int) -> str | None:
+def _maybe_write_canvas(
+    store: SessionStore,
+    goal: str,
+    status: str,
+    n_events: int,
+    n_changes: int,
+) -> str | None:
     canvas_dir = os.environ.get("CURSOR_CANVAS_DIR")
     if not canvas_dir:
         home = Path.home()

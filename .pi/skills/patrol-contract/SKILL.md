@@ -7,6 +7,11 @@ description: Help projects satisfy the patrol experiment contract so Pi/patrol c
 
 Help the user make any experiment repo operable by this lab.
 
+This contract belongs to the built-in `experiment` Skill. An external Agent-enabled Skill may define
+a different minimal business contract in its own frozen `SKILL.md`; do not impose the artifacts below
+unless that selected Skill asks for them.
+Its mutations still share Patrol's generic Session action boundary with `stop`; `action.lock` is not contract data.
+
 ## Required artifacts
 
 Project root must contain `patrol.project.yaml` and a launch command that writes:
