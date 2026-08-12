@@ -1,7 +1,8 @@
 # patrol Experiment Project Contract (v1)
 
 > 用户总入口：[../README.md](../README.md)。  
-> **你在干什么**：让自己的训练项目能被 patrol 监督——不必大改算法仓，通常加契约文件 + 让 launch 读 `overrides.txt`、写 `metrics.jsonl` 即可。
+> **你在干什么**：让自己的训练项目能被 patrol 监督——不必大改算法仓，通常加契约文件 + 让 launch 读 `overrides.txt`、写 `metrics.jsonl` 即可。  
+> **先看友好适配清单**：[ADAPT.md](ADAPT.md)（本页是字段级契约细节）。
 
 任何实验项目只要满足本契约，即可被 **patrol** 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**唯一支持的适配器：`generic`。**
 

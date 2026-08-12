@@ -3,6 +3,16 @@
 Entry points: [English README](../README.md) · [中文 README](../README.zh-CN.md).  
 Topic docs below are bilingual / progressively English.
 
+| Doc | When |
+|-----|------|
+| [ADAPT.md](ADAPT.md) | **Wire your project or skill** (friendly checklist; start here for adaptation) |
+| [CONTRACT.md](CONTRACT.md) | Exact `patrol.project.yaml` / metrics contract |
+| [mcp.md](mcp.md) | MCP + Teams / drain notify |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | External skills + PR |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Internal layers |
+| [DEPLOY.md](DEPLOY.md) | Install / GPU / env |
+| [CHANGELOG.md](CHANGELOG.md) | Versions (`v1.6` / `v2.2` / `v3.2` finals) |
+
 ## Users (supervise experiments)
 
 | Doc | When |

@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased
+## 3.2.0 — 2026-08-12 (v3 final)
 
-- **Skill-scoped mentor notify**: core `notify` stays generic; `Skill.enrich_notify` lets each skill add Teams facts / summary (experiment: goal · metric · best run; download: none).
+Final release of the **v3** line. Headline: **skill-scoped mentor notify** + durable MCP/Teams path.
 
-## 3.0.1 — 2026-08-12
+- **Skill-scoped notify enrichment**: core `notify` stays generic (drain + Teams/webhook/file); optional `enrich_notify` on each skill supplies card facts / summary (`experiment`: goal · metric · best run; `download`: none)
+- Discovery remains backward-compatible: external skills **without** `enrich_notify` still load
+- Docs: [ADAPT.md](ADAPT.md) (project + skill adaptation, friendly checklist); CONTRIBUTING / ARCHITECTURE / CHANGELOG aligned
+- CI: duck-type skill loading so Protocol optional hooks do not break plugins
+
+Git tag: `v3.2` · Package: `3.2.0` · **GitHub Release: v3 final (Latest)**
+
+## 3.1.0 — 2026-08-12
+
+Formerly published as `3.0.1` / tag `v3.0.1` — retagged to **`v3.1`** for a clean 3.x ladder.
 
 Notify channels hardened for headless servers + Microsoft Teams private chat.
 
@@ -13,7 +22,7 @@ Notify channels hardened for headless servers + Microsoft Teams private chat.
 - File inbox: `PATROL_NOTIFY_FILE` (default `~/.patrol/notify_inbox.jsonl`)
 - Desktop `notify-send` default **off** (servers rarely have a notification bus)
 
-Git tag: `v3.0.1` · Package: `3.0.1`
+Git tag: `v3.1` · Package: `3.1.0` (historical; was `3.0.1`)
 
 ## 3.0.0 — 2026-08-12
 
@@ -38,7 +47,7 @@ Final release of the **v2** line. Headline: **external / customer skills** witho
 - Tip sanitization: neutralize lab / internal naming in docs, configs, and surface errors
 - `download` skill: `watch` mode for Cursor-drag progress via `/proc` fd offset
 
-Git tag: `v2.2` · Package: `2.2.0`
+Git tag: `v2.2` · Package: `2.2.0` · **GitHub Release: v2 final**
 
 ## 2.1.0 — 2026-08-10
 
@@ -68,7 +77,7 @@ Open-source **patrol** release (final of the v1 line).
 - CI (pytest 3.10/3.12); queue-depth unit test works without `nvidia-smi`
 - Community docs under `docs/`
 
-Git tag: `v1.6`
+Git tag: `v1.6` · **GitHub Release: v1 final**
 
 ### Earlier v1 milestones
 
@@ -94,5 +103,8 @@ Git tag: `v1.6`
 
 | Tag | Theme |
 |-----|--------|
-| **v3.0** | MCP + drain notify |
-| **v3.0.1** | Teams Adaptive Card + file inbox (headless) |
+| v3.0 | MCP + drain notify |
+| v3.1 | Teams Adaptive Card + file inbox (was `v3.0.1`) |
+| **v3.2** | **v3 final** (skill-scoped notify + ADAPT docs) |
+
+**GitHub Releases policy:** only line finals — `v1.6`, `v2.2`, `v3.2` (Latest). Intermediate tags may exist without a Release.

@@ -10,7 +10,8 @@
 
 外层只需三句话：**开始 / 出报告 / 停下**。
 
-> GitHub：[JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **不发布 PyPI** · 安装用 `pip install -e .` · MIT
+> GitHub：[JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **v3 最终版 `v3.2`** · **不发布 PyPI** · 安装用 `pip install -e .` · MIT  
+> 适配自己的项目不难 → [docs/ADAPT.md](docs/ADAPT.md)
 
 ---
 
@@ -21,10 +22,10 @@
 | 你想… | 去这里 |
 |--------|--------|
 | **5 分钟跑通**（玩具项目干跑） | 下方 [快速开始](#快速开始) |
-| **把我的训练项目接上 patrol** | [docs/CONTRACT.md](docs/CONTRACT.md)（`patrol.project.yaml` + metrics） |
+| **把我的训练项目 / skill 接上** | [docs/ADAPT.md](docs/ADAPT.md)（友好清单）→ [docs/CONTRACT.md](docs/CONTRACT.md) |
 | **安装、GPU、daemon、环境变量** | [docs/DEPLOY.md](docs/DEPLOY.md) |
 | **Cursor/Codex MCP + 跑完通知** | [docs/mcp.md](docs/mcp.md) |
-| **用我自己写的 skill** | [接上客户自有 skill](#接上客户自有-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
+| **用我自己写的 skill** | [接上客户自有 skill](#接上客户自有-skill) → [docs/ADAPT.md](docs/ADAPT.md) → [examples/external_skill_stub](examples/external_skill_stub/) |
 | **把服务器文件下到桌面** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **卡住了 / enqueue 被拒 / 没 GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **长任务怎么跟 Agent 说话** | [docs/templates/](docs/templates/) |
@@ -113,7 +114,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 | 外部 skill 模板 | `examples/external_skill_stub` | 客户插件最小样例 |
 | 服务器→桌面 | `download` skill | [DOWNLOAD.md](docs/DOWNLOAD.md) |
 
-把你自己的实验接进来：先满足 [CONTRACT.md](docs/CONTRACT.md)。
+把你自己的实验接进来：先看友好清单 [ADAPT.md](docs/ADAPT.md)，再按需对照 [CONTRACT.md](docs/CONTRACT.md)。
 
 ---
 

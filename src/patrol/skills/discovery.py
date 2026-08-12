@@ -95,6 +95,17 @@ def _iter_skill_dirs(root: Path) -> list[Path]:
 
 
 def _load_skill_classes_from_module(mod: Any) -> list[Any]:
+    """Instantiate *Skill classes; duck-type core hooks (enrich_notify is optional)."""
+    required = (
+        "describe",
+        "draft_config",
+        "validate_config",
+        "briefing",
+        "tools",
+        "on_tick",
+        "triggers",
+        "report_section",
+    )
     instances: list[Any] = []
     for cls_name, obj in inspect.getmembers(mod, inspect.isclass):
         if not cls_name.endswith("Skill"):
@@ -105,9 +116,10 @@ def _load_skill_classes_from_module(mod: Any) -> list[Any]:
             instance: Any = obj()
         except TypeError:
             continue
-        if not isinstance(instance, Skill):
-            continue
-        instances.append(instance)
+        # Prefer Protocol when complete; otherwise accept core hooks only so
+        # older external skills (pre enrich_notify) still load.
+        if isinstance(instance, Skill) or all(callable(getattr(instance, m, None)) for m in required):
+            instances.append(instance)
     return instances
 
 

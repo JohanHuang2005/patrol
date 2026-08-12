@@ -10,7 +10,8 @@ Chat-first experiment supervision: tell Cursor / Codex / Claude what to watch an
 
 You only need three intents: **start / report / stop**.
 
-> GitHub: [JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **not on PyPI** · install with `pip install -e .` · MIT
+> GitHub: [JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **v3 final `v3.2`** · **not on PyPI** · install with `pip install -e .` · MIT  
+> Adapting your own project is deliberately small → [docs/ADAPT.md](docs/ADAPT.md)
 
 ---
 
@@ -21,10 +22,10 @@ Start here, then jump:
 | You want… | Go here |
 |-----------|---------|
 | **5-minute smoke** (toy dry-run) | [Quick start](#quick-start) below |
-| **Wire your training project** | [docs/CONTRACT.md](docs/CONTRACT.md) (`patrol.project.yaml` + metrics) |
+| **Wire your training project / skill** | [docs/ADAPT.md](docs/ADAPT.md) (friendly) → [docs/CONTRACT.md](docs/CONTRACT.md) |
 | **Install, GPU, daemon, env vars** | [docs/DEPLOY.md](docs/DEPLOY.md) |
 | **MCP in Cursor / Codex + finish notify** | [docs/mcp.md](docs/mcp.md) |
-| **Use your own skill** | [Bring your own skill](#bring-your-own-skill) → [examples/external_skill_stub](examples/external_skill_stub/) → [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) |
+| **Use your own skill** | [Bring your own skill](#bring-your-own-skill) → [docs/ADAPT.md](docs/ADAPT.md) → [examples/external_skill_stub](examples/external_skill_stub/) |
 | **Pull server files to your desktop** | [docs/DOWNLOAD.md](docs/DOWNLOAD.md) |
 | **Stuck / enqueue rejected / no GPU** | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | **Long-task chat templates** | [docs/templates/](docs/templates/) |
@@ -113,7 +114,7 @@ With multiple metrics, the first is primary (ranking); the rest are `secondary_m
 | External skill stub | `examples/external_skill_stub` | Minimal customer plugin |
 | Server → desktop | `download` skill | [DOWNLOAD.md](docs/DOWNLOAD.md) |
 
-Wire your own experiment after satisfying [CONTRACT.md](docs/CONTRACT.md).
+Wire your own experiment: start with the friendly checklist [ADAPT.md](docs/ADAPT.md), then [CONTRACT.md](docs/CONTRACT.md) as needed.
 
 ---
 

@@ -63,18 +63,20 @@ Built-in references: [`experiment/SKILL.md`](../src/patrol/skills/experiment/SKI
 | Sanity bounds, explore/patrol timing | GPU query mechanism (`nvidia-smi`) |
 | Campaign budgets, NL draft heuristics | Guardrails enforcement, engine loop |
 | Task-specific keywords / project discovery | Capability lookup, plan lifecycle |
-| Mentor notify enrichment (`enrich_notify`: goal/best metrics, transfer status, …) | Drain detect + webhook/Teams/file dispatch |
+| Optional mentor notify (`enrich_notify`: goal/best metrics, …) | Drain detect + webhook/Teams/file dispatch |
+
+`enrich_notify` is **optional** — older external skills without it still load. Implement it when you want skill-specific Teams / inbox text; otherwise core notify keeps a generic card.
 
 `patrol.project.yaml` remains the **experiment project contract** (launch command, metric,
 whitelist). Skills draft **executable** fields into `session.json` `draft_spec`/`spec`.  
-实验项目怎么写契约：[CONTRACT.md](CONTRACT.md)。
+实验 / skill 适配（含「不用大搬家」）：[ADAPT.md](ADAPT.md)。契约细节：[CONTRACT.md](CONTRACT.md)。
 
 ### Docs to keep in sync
 
 Changing records layout, skill discovery, or outer CLI surface? Update at least:
 
 - Root [`README.md`](../README.md)（用户路由表）
-- [`docs/README.md`](README.md)、`ARCHITECTURE.md`、`DEPLOY.md`、`CONTRACT.md`、`TROUBLESHOOTING.md`
+- [`docs/README.md`](README.md)、`ADAPT.md`、`ARCHITECTURE.md`、`DEPLOY.md`、`CONTRACT.md`、`TROUBLESHOOTING.md`
 - `docs/DOWNLOAD.md` when download skill behavior changes
 - `.cursor/skills/patrol-caller/SKILL.md`（外层）
 - `.pi/skills/patrol-ops/SKILL.md` / `patrol-contract/SKILL.md`（内层）
