@@ -105,6 +105,9 @@ def plan_start(
         summary=f"Created plan v1 skills={[s.name for s in plan.skills]}",
         payload=plan.to_dict(),
     )
+    from patrol.codex_bridge import bind_current_codex
+
+    bind_current_codex(store)
     return store
 
 

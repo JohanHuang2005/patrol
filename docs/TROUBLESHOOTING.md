@@ -141,14 +141,13 @@ uses it to wait for an already-started external Skill mutation and block later m
 
 ## Codex Bridge stays `busy`
 
-`busy` means the exact Codex thread already has a writer, commonly an open IDE panel. This is a
-Codex App Server lock, not a Patrol failure. The event remains under
-`records/<session>/notifications/` and the Bridge never forks or guesses another thread.
+With `patrol-codex`, `busy` normally means that this same TUI is still running a turn. The event stays
+pending and the Bridge retries later. Do not start another Bridge or point it at another TUI.
 
-Let the owning client unload/close that thread, or use a dedicated Bridge-managed thread. A separate
-Bridge cannot force an already-open IDE panel to accept or live-render an external turn; sharing one
-App Server is a future host integration. `thread not found` or authentication/permission errors are
-terminal and require correcting the exact thread/host/account before starting a new Bridge. See
+If a Session was started from plain `codex`, it has no `PATROL_CODEX_CONNECTION`; open a new
+`patrol-codex` TUI and start a new Session there. Existing Session bindings intentionally cannot be
+rewritten to another window. `thread not found`, a mismatched connection ID, or an unavailable
+loopback endpoint fails closed instead of selecting a recent conversation. See
 [CODEX_BRIDGE.md](CODEX_BRIDGE.md).
 
 ### Daemon fails before startup: Python or Node is unavailable

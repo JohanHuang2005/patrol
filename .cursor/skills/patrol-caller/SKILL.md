@@ -93,16 +93,16 @@ Summarize `report_preview` / `report.md` in plain language: status, metrics, key
 
 ## Optional Codex hand-back
 
-Reach [CODEX_BRIDGE.md](../../../docs/CODEX_BRIDGE.md) only when the human explicitly asks Patrol to
-return a terminal result to Codex. After `start` yields the exact Session ID, launch one
-`patrol-codex-bridge` sidecar with that ID and the exact `CODEX_THREAD_ID`; never select a recent
-thread or substitute another conversation.
+Reach [CODEX_BRIDGE.md](../../../docs/CODEX_BRIDGE.md) only when the human explicitly asks for Codex
+hand-back. The supported interactive path starts with `patrol-codex` rather than `codex`; do not
+launch another manager, copy a recent thread, or select a connection. The launcher already provides
+the exact App Server connection in `PATROL_CODEX_CONNECTION`, and `CODEX_THREAD_ID` identifies this
+conversation. Sessions created by commands in this Codex bind automatically. Pass neither value
+explicitly to `ask_codex` unless testing.
 
-Before enabling it, state the writer boundary: a separately launched Bridge remains `busy` while
-the current IDE owns that thread, and an open panel is not guaranteed to live-refresh. The event is
-durable and no fork occurs, but seamless injection requires the UI and Bridge to share one App
-Server. Completion means the sidecar is running for the recorded pair or the human chose the normal
-three-intent workflow instead.
+If the current Codex was not launched by `patrol-codex`, explain that hand-back requires opening a
+new injectable TUI; do not guess or attach to another window. Several `patrol-codex` invocations are
+safe because each Session freezes that invocation's connection ID, endpoint, and thread ID.
 
 ## Session handle
 

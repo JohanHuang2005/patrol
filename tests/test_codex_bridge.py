@@ -1,3 +1,4 @@
+import json
 import sys
 import textwrap
 import time
@@ -5,18 +6,26 @@ from pathlib import Path
 
 import pytest
 from patrol.codex_bridge import (
+    CodexAppServer,
+    CodexConnection,
+    CodexDecision,
     CodexDelivery,
     CodexExec,
     CodexTarget,
     NotificationOutbox,
-    deliver_next,
+    _codex_command,
+    ask_codex,
+    bind_current_codex,
+    bridge_manager_lease,
     publish_terminal_event,
-    run_bridge_once,
+    run_bridge_manager_once,
 )
 from patrol.codex_bridge import (
     main as bridge_main,
 )
-from patrol.session import SessionMeta, SessionStore
+from patrol.runtime import run_session_tick
+from patrol.session import Plan, SessionMeta, SessionStore, SkillRef
+from patrol.skills.base import AgentDecision
 
 
 def test_notification_event_is_durable_and_idempotent(tmp_path: Path) -> None:
@@ -51,6 +60,15 @@ class BusyCodex:
 
 def test_busy_codex_thread_leaves_event_pending(tmp_path: Path) -> None:
     store = SessionStore.create(tmp_path, title_hint="bridge-busy")
+    now = time.time()
+    store.save_meta(
+        SessionMeta(
+            session_id=store.session_id,
+            status="running",
+            created_at=now,
+            updated_at=now,
+        )
+    )
     outbox = NotificationOutbox(store)
     event = outbox.publish(
         kind="needs_codex",
@@ -60,7 +78,11 @@ def test_busy_codex_thread_leaves_event_pending(tmp_path: Path) -> None:
     )
     target = outbox.bind_codex_thread("019ff4e0-e999-7801-8eb1-543ff668b486")
 
-    result = deliver_next(outbox, BusyCodex())
+    result = run_bridge_manager_once(
+        tmp_path,
+        thread_id=target.thread_id,
+        codex=BusyCodex(),
+    )
 
     assert result.status == "busy"
     assert result.event_id == event.event_id
@@ -77,8 +99,307 @@ class SuccessfulCodex:
         return CodexDelivery(status="delivered")
 
 
+class ContinuingCodex:
+    def deliver(self, target: CodexTarget, prompt: str) -> CodexDelivery:
+        return CodexDelivery(
+            status="delivered",
+            decision=CodexDecision(action="continue", message="inspect the new evidence"),
+        )
+
+
+class SequentialCodex:
+    def __init__(self, decisions: list[CodexDecision]) -> None:
+        self.decisions = list(decisions)
+        self.prompts: list[str] = []
+
+    def deliver(self, target: CodexTarget, prompt: str) -> CodexDelivery:
+        self.prompts.append(prompt)
+        return CodexDelivery(status="delivered", decision=self.decisions.pop(0))
+
+
+def test_codex_continue_reply_is_consumed_once_by_the_requesting_session(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore.create(tmp_path, title_hint="bridge-round-trip")
+    now = time.time()
+    store.save_meta(
+        SessionMeta(
+            session_id=store.session_id,
+            status="running",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    outbox = NotificationOutbox(store)
+    outbox.bind_codex_thread("019ff4e0-e999-7801-8eb1-543ff668b486")
+    event = outbox.publish(
+        kind="needs_codex",
+        summary="Patrol cannot choose the next diagnostic safely",
+        report_path=store.dir / "report.md",
+        dedupe_key="diagnostic-choice",
+    )
+
+    delivery = run_bridge_manager_once(
+        tmp_path,
+        thread_id="019ff4e0-e999-7801-8eb1-543ff668b486",
+        codex=ContinuingCodex(),
+    )
+
+    assert delivery.status == "delivered"
+    assert delivery.event_id == event.event_id
+    assert outbox.take_decision() == CodexDecision(
+        action="continue", message="inspect the new evidence"
+    )
+    assert outbox.take_decision() is None
+
+
+def test_one_session_has_one_pending_request_and_three_total_handoffs(tmp_path: Path) -> None:
+    store = SessionStore.create(tmp_path, title_hint="bridge-budget")
+    now = time.time()
+    store.save_meta(
+        SessionMeta(
+            session_id=store.session_id,
+            status="running",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    target = "019ff4e0-e999-7801-8eb1-543ff668b486"
+
+    for number in range(3):
+        event = ask_codex(
+            store,
+            summary=f"hard problem {number}",
+            report_path=store.dir / "report.md",
+            dedupe_key=f"problem-{number}",
+            thread_id=target,
+        )
+        assert event is not None
+        with pytest.raises(RuntimeError, match="already awaiting Codex"):
+            ask_codex(
+                store,
+                summary="another problem",
+                report_path=store.dir / "report.md",
+                dedupe_key=f"other-{number}",
+                thread_id=target,
+            )
+        assert (
+            run_bridge_manager_once(
+                tmp_path,
+                thread_id=target,
+                codex=ContinuingCodex(),
+            ).status
+            == "delivered"
+        )
+        assert NotificationOutbox(store).take_decision() is not None
+
+    assert (
+        ask_codex(
+            store,
+            summary="one problem too many",
+            report_path=store.dir / "report.md",
+            dedupe_key="problem-3",
+            thread_id=target,
+        )
+        is None
+    )
+
+
+def test_one_bridge_routes_multiple_sessions_to_the_same_codex_in_order(
+    tmp_path: Path,
+) -> None:
+    target = "019ff4e0-e999-7801-8eb1-543ff668b486"
+    first = SessionStore.create(tmp_path, title_hint="bridge-first")
+    second = SessionStore.create(tmp_path, title_hint="bridge-second")
+    now = time.time()
+    for store in (first, second):
+        store.save_meta(
+            SessionMeta(
+                session_id=store.session_id,
+                status="running",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+    ask_codex(
+        first,
+        summary="first session needs a decision",
+        report_path=first.dir / "report.md",
+        dedupe_key="first",
+        thread_id=target,
+    )
+    ask_codex(
+        second,
+        summary="second session needs a decision",
+        report_path=second.dir / "report.md",
+        dedupe_key="second",
+        thread_id=target,
+    )
+    codex = SequentialCodex(
+        [
+            CodexDecision(action="wait_user", message="ask for the missing requirement"),
+            CodexDecision(action="continue", message="continue the bounded experiment"),
+        ]
+    )
+
+    assert run_bridge_manager_once(tmp_path, thread_id=target, codex=codex).status == "delivered"
+    assert NotificationOutbox(first).take_decision() == CodexDecision(
+        action="wait_user", message="ask for the missing requirement"
+    )
+    assert NotificationOutbox(second).take_decision() is None
+
+    assert run_bridge_manager_once(tmp_path, thread_id=target, codex=codex).status == "delivered"
+    assert NotificationOutbox(second).take_decision() == CodexDecision(
+        action="continue", message="continue the bounded experiment"
+    )
+    assert first.session_id in codex.prompts[0]
+    assert second.session_id in codex.prompts[1]
+
+
+def test_connection_manager_never_delivers_another_tui_instance(tmp_path: Path) -> None:
+    first_connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b481",
+        endpoint="ws://127.0.0.1:4501",
+    )
+    second_connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b482",
+        endpoint="ws://127.0.0.1:4502",
+    )
+    first = SessionStore.create(tmp_path, title_hint="first-tui")
+    second = SessionStore.create(tmp_path, title_hint="second-tui")
+    now = time.time()
+    for store, connection, thread_id in (
+        (first, first_connection, "019ff4e0-e999-7801-8eb1-543ff668b483"),
+        (second, second_connection, "019ff4e0-e999-7801-8eb1-543ff668b484"),
+    ):
+        store.save_meta(
+            SessionMeta(
+                session_id=store.session_id,
+                status="running",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        outbox = NotificationOutbox(store)
+        outbox.bind_codex_thread(thread_id, connection=connection)
+        outbox.publish(
+            kind="needs_codex",
+            summary=f"{store.session_id} needs a decision",
+            report_path=store.dir / "report.md",
+            dedupe_key="isolation",
+        )
+
+    codex = ContinuingCodex()
+    result = run_bridge_manager_once(
+        tmp_path,
+        connection=first_connection,
+        codex=codex,
+    )
+
+    assert result.session_id == first.session_id
+    assert NotificationOutbox(first).take_decision() is not None
+    assert NotificationOutbox(second).take_decision() is None
+    assert len(NotificationOutbox(second).pending_events()) == 1
+
+
+def test_patrol_tick_requests_codex_then_executes_continue_reply_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = "019ff4e0-e999-7801-8eb1-543ff668b486"
+    store = SessionStore.create(tmp_path, title_hint="bridge-patrol-loop")
+    store.save_plan(
+        Plan(
+            goal="exercise the Codex handoff",
+            success_criteria="the continued action runs once",
+            skills=[SkillRef(name="handoff-fixture", config={})],
+        )
+    )
+    now = time.time()
+    store.save_meta(
+        SessionMeta(
+            session_id=store.session_id,
+            status="running",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    continued = store.dir / "continued.txt"
+
+    class HandoffSkill:
+        def on_tick(self, live_store: SessionStore, ref: SkillRef) -> list[dict[str, str]]:
+            del ref
+            decision = NotificationOutbox(live_store).take_decision()
+            if decision is None:
+                event = ask_codex(
+                    live_store,
+                    summary="fixture needs Codex to choose the next action",
+                    report_path=live_store.dir / "report.md",
+                    dedupe_key="fixture-question",
+                    thread_id=target,
+                )
+                return [{"action": "awaiting_codex", "event_id": event.event_id}]
+            if decision.action == "continue":
+                continued.write_text(decision.message, encoding="utf-8")
+                return [{"action": "continued", "message": decision.message}]
+            return [{"action": "wait_user", "message": decision.message}]
+
+        def agent_decision(
+            self,
+            live_store: SessionStore,
+            ref: SkillRef,
+            actions: list[dict[str, str]],
+        ) -> AgentDecision:
+            del live_store, ref, actions
+            return AgentDecision(invoke=False, reason="fixture owns the handoff")
+
+        def triggers(self, live_store: SessionStore, ref: SkillRef) -> list[object]:
+            del live_store, ref
+            return []
+
+        def briefing(self, live_store: SessionStore, ref: SkillRef) -> str:
+            del live_store, ref
+            return "handoff fixture"
+
+        def tools(self) -> list[object]:
+            return []
+
+    import patrol.runtime as runtime
+
+    monkeypatch.setattr(runtime, "get_skill", lambda name: HandoffSkill())
+
+    first_tick = run_session_tick(store, invoke_pi=False)
+    assert first_tick["actions"][0]["action"] == "awaiting_codex"
+    assert not continued.exists()
+
+    assert (
+        run_bridge_manager_once(
+            tmp_path,
+            thread_id=target,
+            codex=ContinuingCodex(),
+        ).status
+        == "delivered"
+    )
+
+    second_tick = run_session_tick(store, invoke_pi=False)
+    assert second_tick["actions"][0] == {
+        "action": "continued",
+        "message": "inspect the new evidence",
+    }
+    assert continued.read_text(encoding="utf-8") == "inspect the new evidence"
+    assert NotificationOutbox(store).take_decision() is None
+
+
 def test_completed_delivery_records_receipt_and_removes_pending_event(tmp_path: Path) -> None:
     store = SessionStore.create(tmp_path, title_hint="bridge-delivered")
+    now = time.time()
+    store.save_meta(
+        SessionMeta(
+            session_id=store.session_id,
+            status="running",
+            created_at=now,
+            updated_at=now,
+        )
+    )
     outbox = NotificationOutbox(store)
     report = store.dir / "report.md"
     event = outbox.publish(
@@ -90,12 +411,43 @@ def test_completed_delivery_records_receipt_and_removes_pending_event(tmp_path: 
     outbox.bind_codex_thread("019ff4e0-e999-7801-8eb1-543ff668b486")
     codex = SuccessfulCodex()
 
-    result = deliver_next(outbox, codex)
+    result = run_bridge_manager_once(
+        tmp_path,
+        thread_id="019ff4e0-e999-7801-8eb1-543ff668b486",
+        codex=codex,
+    )
 
     assert result.status == "delivered"
     assert outbox.pending_events() == []
     assert event.event_id in codex.prompt
     assert str(report.resolve()) in codex.prompt
+
+
+def test_durable_decision_prevents_duplicate_codex_turn_if_receipt_is_lost(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore.create(tmp_path, title_hint="bridge-reply-before-receipt")
+    outbox = NotificationOutbox(store)
+    event = outbox.publish(
+        kind="needs_codex",
+        summary="review the bounded failure",
+        report_path=store.dir / "report.md",
+        dedupe_key="reply-before-receipt",
+    )
+    outbox.record_delivery(
+        event,
+        CodexDelivery(
+            status="delivered",
+            decision=CodexDecision(action="continue", message="try the bounded fallback"),
+        ),
+        max_attempts=3,
+    )
+    (outbox.delivery_dir / f"{event.event_id}.json").unlink()
+
+    assert outbox.pending_events() == []
+    assert outbox.take_decision() == CodexDecision(
+        action="continue", message="try the bounded fallback"
+    )
 
 
 class UnavailableCodex:
@@ -105,6 +457,15 @@ class UnavailableCodex:
 
 def test_retryable_delivery_failure_stops_after_bounded_attempts(tmp_path: Path) -> None:
     store = SessionStore.create(tmp_path, title_hint="bridge-retry")
+    now = time.time()
+    store.save_meta(
+        SessionMeta(
+            session_id=store.session_id,
+            status="running",
+            created_at=now,
+            updated_at=now,
+        )
+    )
     outbox = NotificationOutbox(store)
     event = outbox.publish(
         kind="needs_codex",
@@ -114,13 +475,27 @@ def test_retryable_delivery_failure_stops_after_bounded_attempts(tmp_path: Path)
     )
     outbox.bind_codex_thread("019ff4e0-e999-7801-8eb1-543ff668b486")
 
-    first = deliver_next(outbox, UnavailableCodex(), max_attempts=2)
-    second = deliver_next(outbox, UnavailableCodex(), max_attempts=2)
+    first = run_bridge_manager_once(
+        tmp_path,
+        thread_id="019ff4e0-e999-7801-8eb1-543ff668b486",
+        codex=UnavailableCodex(),
+        max_attempts=2,
+    )
+    second = run_bridge_manager_once(
+        tmp_path,
+        thread_id="019ff4e0-e999-7801-8eb1-543ff668b486",
+        codex=UnavailableCodex(),
+        max_attempts=2,
+    )
 
     assert first.status == "retryable"
     assert second.status == "failed"
     assert first.event_id == second.event_id == event.event_id
     assert outbox.pending_events() == []
+    assert outbox.take_decision() == CodexDecision(
+        action="wait_user",
+        message="Codex handoff failed: temporary transport failure",
+    )
 
 
 def test_terminal_observer_publishes_completed_but_ignores_manual_stop(tmp_path: Path) -> None:
@@ -159,6 +534,7 @@ def _fake_codex(tmp_path: Path, mode: str) -> list[str]:
         textwrap.dedent(
             """
             import json
+            from pathlib import Path
             import sys
 
             mode = sys.argv[1]
@@ -166,7 +542,27 @@ def _fake_codex(tmp_path: Path, mode: str) -> list[str]:
             if mode == "busy":
                 print("thread already has an active writer")
                 raise SystemExit(1)
+            if "read-only" in sys.argv:
+                print("bridge unexpectedly forced a read-only sandbox")
+                raise SystemExit(2)
+            if "--output-last-message" in sys.argv:
+                output = Path(sys.argv[sys.argv.index("--output-last-message") + 1])
+                output.write_text(
+                    json.dumps({"action": "continue", "message": "run the bounded next step"}),
+                    encoding="utf-8",
+                )
             print(json.dumps({"type": "thread.started", "thread_id": "thread-from-fake"}))
+            if mode == "model-mismatch":
+                print(json.dumps({
+                    "type": "item.completed",
+                    "item": {
+                        "type": "error",
+                        "message": (
+                            "This session was recorded with model `gpt-5.6-luna` but is resuming "
+                            "with `gpt-5.6-sol`."
+                        ),
+                    },
+                }))
             print(json.dumps({"type": "turn.started"}))
             print(json.dumps({"type": "turn.completed", "usage": {}}))
             """
@@ -193,10 +589,123 @@ def test_codex_exec_adapter_waits_for_turn_completion(tmp_path: Path) -> None:
     result = codex.deliver(target, "bounded notification")
 
     assert result.status == "delivered"
+    assert result.decision == CodexDecision(action="continue", message="run the bounded next step")
 
 
-def test_bridge_once_observes_terminal_session_and_delivers(tmp_path: Path) -> None:
-    store = SessionStore.create(tmp_path, title_hint="bridge-once")
+def test_codex_exec_adapter_rejects_a_model_mismatch(tmp_path: Path) -> None:
+    codex = CodexExec(command=_fake_codex(tmp_path, "model-mismatch"))
+    target = CodexTarget("019ff4e0-e999-7801-8eb1-543ff668b486")
+
+    result = codex.deliver(target, "bounded notification")
+
+    assert result.status == "permanent"
+    assert "recorded with model" in result.detail
+
+
+def test_app_server_adapter_requires_the_exact_connection(tmp_path: Path) -> None:
+    helper = tmp_path / "helper.py"
+    helper.write_text(
+        "import json, sys\n"
+        "sys.stdin.read()\n"
+        "print(json.dumps({'status': 'delivered', 'decision': "
+        "{'action': 'continue', 'message': 'continue safely'}}))\n",
+        encoding="utf-8",
+    )
+    connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b485",
+        endpoint="ws://127.0.0.1:4510",
+    )
+    codex = CodexAppServer(connection, command=[sys.executable, str(helper)])
+    matching = CodexTarget(
+        "019ff4e0-e999-7801-8eb1-543ff668b486",
+        connection_id=connection.connection_id,
+        endpoint=connection.endpoint,
+    )
+    wrong = CodexTarget(
+        matching.thread_id,
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b487",
+        endpoint=connection.endpoint,
+    )
+
+    assert codex.deliver(matching, "bounded notification").decision == CodexDecision(
+        action="continue", message="continue safely"
+    )
+    assert codex.deliver(wrong, "bounded notification").status == "permanent"
+
+
+def test_ask_codex_freezes_current_tui_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SessionStore.create(tmp_path, title_hint="connected-tui")
+    connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b488",
+        endpoint="ws://127.0.0.1:4511",
+    )
+    connection_path = tmp_path / "connection.json"
+    connection_path.write_text(json.dumps(connection.to_dict()), encoding="utf-8")
+    monkeypatch.setenv("PATROL_CODEX_CONNECTION", str(connection_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "019ff4e0-e999-7801-8eb1-543ff668b489")
+
+    ask_codex(
+        store,
+        summary="need a bounded decision",
+        report_path=store.dir / "report.md",
+        dedupe_key="connected",
+    )
+
+    assert NotificationOutbox(store).codex_target() == CodexTarget(
+        "019ff4e0-e999-7801-8eb1-543ff668b489",
+        connection_id=connection.connection_id,
+        endpoint=connection.endpoint,
+    )
+
+
+def test_new_session_can_bind_the_current_injectable_tui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SessionStore.create(tmp_path, title_hint="bound-at-create")
+    connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b490",
+        endpoint="ws://127.0.0.1:4514",
+    )
+    connection_path = tmp_path / "connection.json"
+    connection_path.write_text(json.dumps(connection.to_dict()), encoding="utf-8")
+    monkeypatch.setenv("PATROL_CODEX_CONNECTION", str(connection_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "019ff4e0-e999-7801-8eb1-543ff668b491")
+
+    target = bind_current_codex(store)
+
+    assert target == CodexTarget(
+        "019ff4e0-e999-7801-8eb1-543ff668b491",
+        connection_id=connection.connection_id,
+        endpoint=connection.endpoint,
+    )
+
+
+def test_plan_start_automatically_registers_the_current_injectable_tui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b494",
+        endpoint="ws://127.0.0.1:4516",
+    )
+    connection_path = tmp_path / "connection.json"
+    connection_path.write_text(json.dumps(connection.to_dict()), encoding="utf-8")
+    monkeypatch.setenv("PATROL_CODEX_CONNECTION", str(connection_path))
+    monkeypatch.setenv("CODEX_THREAD_ID", "019ff4e0-e999-7801-8eb1-543ff668b495")
+    import patrol.plan as plan_module
+
+    monkeypatch.setattr(plan_module, "suggest_skills", lambda text: [])
+
+    store = plan_module.plan_start(tmp_path, "register this session", skills=[])
+
+    assert NotificationOutbox(store).codex_target().thread_id.endswith("b495")
+
+
+def test_background_manager_publishes_terminal_event_for_registered_session(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore.create(tmp_path, title_hint="registered-terminal")
     now = time.time()
     store.save_meta(
         SessionMeta(
@@ -206,16 +715,48 @@ def test_bridge_once_observes_terminal_session_and_delivers(tmp_path: Path) -> N
             updated_at=now,
         )
     )
-    codex = SuccessfulCodex()
-
-    result = run_bridge_once(
-        store,
-        thread_id="019ff4e0-e999-7801-8eb1-543ff668b486",
-        codex=codex,
+    connection = CodexConnection(
+        connection_id="019ff4e0-e999-7801-8eb1-543ff668b492",
+        endpoint="ws://127.0.0.1:4515",
     )
+    NotificationOutbox(store).bind_codex_thread(
+        "019ff4e0-e999-7801-8eb1-543ff668b493",
+        connection=connection,
+    )
+    connection_path = tmp_path / "terminal-connection.json"
+    connection_path.write_text(json.dumps(connection.to_dict()), encoding="utf-8")
 
-    assert result.status == "delivered"
+    assert (
+        bridge_main(
+            [
+                "--root",
+                str(tmp_path),
+                "--connection",
+                str(connection_path),
+                "--once",
+            ],
+            codex=ContinuingCodex(),
+        )
+        == 0
+    )
     assert NotificationOutbox(store).pending_events() == []
+
+
+def test_codex_command_applies_the_explicit_local_profile_and_model() -> None:
+    assert _codex_command(
+        "codex",
+        profile="local-reverse",
+        model="gpt-5.6-luna",
+        reasoning_effort="xhigh",
+    ) == [
+        "codex",
+        "--profile",
+        "local-reverse",
+        "--model",
+        "gpt-5.6-luna",
+        "-c",
+        'model_reasoning_effort="xhigh"',
+    ]
 
 
 def test_bridge_module_cli_runs_one_exact_session(tmp_path: Path, capsys: object) -> None:
@@ -248,14 +789,62 @@ def test_bridge_module_cli_runs_one_exact_session(tmp_path: Path, capsys: object
     assert '"status": "delivered"' in output
 
 
-def test_only_one_bridge_process_can_own_a_session(tmp_path: Path) -> None:
-    store = SessionStore.create(tmp_path, title_hint="bridge-lease")
-    first = NotificationOutbox(store)
-    second = NotificationOutbox(store)
+def test_bridge_cli_without_session_routes_multiple_registered_sessions(
+    tmp_path: Path, capsys: object
+) -> None:
+    target = "019ff4e0-e999-7801-8eb1-543ff668b486"
+    first = SessionStore.create(tmp_path, title_hint="bridge-cli-first")
+    second = SessionStore.create(tmp_path, title_hint="bridge-cli-second")
+    now = time.time()
+    for store in (first, second):
+        store.save_meta(
+            SessionMeta(
+                session_id=store.session_id,
+                status="running",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+    ask_codex(
+        first,
+        summary="first CLI request",
+        report_path=first.dir / "report.md",
+        dedupe_key="first-cli",
+        thread_id=target,
+    )
+    ask_codex(
+        second,
+        summary="second CLI request",
+        report_path=second.dir / "report.md",
+        dedupe_key="second-cli",
+        thread_id=target,
+    )
+    codex = SequentialCodex(
+        [
+            CodexDecision(action="continue", message="continue first"),
+            CodexDecision(action="wait_user", message="ask about second"),
+        ]
+    )
+
+    for expected_session in (first.session_id, second.session_id):
+        assert (
+            bridge_main(
+                ["--root", str(tmp_path), "--thread", target, "--once"],
+                codex=codex,
+            )
+            == 0
+        )
+        output = capsys.readouterr().out  # type: ignore[attr-defined]
+        assert expected_session in output
+        assert '"status": "delivered"' in output
+
+
+def test_only_one_bridge_manager_can_own_a_codex_thread(tmp_path: Path) -> None:
+    thread_id = "019ff4e0-e999-7801-8eb1-543ff668b486"
 
     with (
-        first.bridge_lease(),
+        bridge_manager_lease(tmp_path, thread_id),
         pytest.raises(RuntimeError, match="already active"),
-        second.bridge_lease(),
+        bridge_manager_lease(tmp_path, thread_id),
     ):
         pass

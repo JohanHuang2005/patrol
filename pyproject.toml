@@ -20,6 +20,7 @@ classifiers = [
 ]
 dependencies = [
   "pyyaml>=6.0",
+  "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +29,7 @@ dev = ["pytest>=7.0"]
 [project.scripts]
 patrol = "patrol.cli:main"
 patrol-codex-bridge = "patrol.codex_bridge:main"
+patrol-codex = "patrol.codex_tui:main"
 
 [project.urls]
 Homepage = "https://github.com/JohanHuang2005/patrol"
@@ -43,6 +45,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+patrol = ["*.mjs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

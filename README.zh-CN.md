@@ -106,8 +106,11 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 `stop` 与 Skill 变更动作串行：等待已开始的动作结束，并阻止新动作，直到显式 resume。
 旧 daemon 尚在退出时，resume 会拒绝启动。
 
-可选的 [Codex Bridge](docs/CODEX_BRIDGE.md) sidecar 可以把终态通知持久化，再对一个精确
-Codex thread 启动只读 turn。它不属于三意图主流程，未显式启动时完全不生效。
+可选：把平时的 `codex` 换成 `patrol-codex`，对应的 Patrol Session 就能回到这个已打开的
+对话。例如 `patrol-codex -C /workspace`；不传 `-p` 时，Codex 继续使用原来的默认 profile。
+原 TUI 参数保持不变。每个命令都会拥有独立的本地 App Server 和连接身份，同时打开多个
+窗口也不会互相串线。详见
+[Codex Bridge](docs/CODEX_BRIDGE.md)。
 
 ---
 
@@ -154,7 +157,7 @@ Codex thread 启动只读 turn。它不属于三意图主流程，未显式启�
 | `.cursor/skills/patrol-caller` | 外层聊天三意图 |
 | `.pi/` / `pi/` | 可选内层 Pi |
 | `scripts/patrol.sh` / `pi.sh` | 仅这两个脚本入口 |
-| `patrol-codex-bridge` | 可选的精确 Session → 精确 Codex thread sidecar |
+| `patrol-codex` | 可选的可回灌 Codex TUI，自带独立 App Server 和 Bridge |
 | `records/` | 运行时（gitignore） |
 
 ```bash

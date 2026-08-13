@@ -107,9 +107,11 @@ freezes and loads only that trusted Skill's `SKILL.md` and optional `pi/index.ts
 later mutation from starting until an explicit resume. Resume refuses while the prior daemon is
 still terminating.
 
-Optional: a separate [Codex Bridge](docs/CODEX_BRIDGE.md) can persist a terminal notification and
-start a read-only turn in one exact Codex thread. It is not part of the three-intent workflow and is
-inactive unless its sidecar is launched.
+Optional: start the TUI with `patrol-codex` instead of `codex` to let the matching Patrol Sessions
+return to that already-open conversation. It accepts the same TUI options, for example
+`patrol-codex -C /workspace`; without `-p`, Codex keeps the normal default profile. Each invocation
+has its own local App Server and connection identity, so several open TUI windows cannot select one another. See
+[Codex Bridge](docs/CODEX_BRIDGE.md).
 
 ---
 
@@ -156,7 +158,7 @@ One supervision = one `records/<session_id>/`:
 | `.cursor/skills/patrol-caller` | Outer chat three-intent skill |
 | `.pi/` / `pi/` | Optional inner Pi |
 | `scripts/patrol.sh` / `pi.sh` | Script entrypoints |
-| `patrol-codex-bridge` | Optional exact-Session → exact-Codex-thread sidecar |
+| `patrol-codex` | Optional injectable Codex TUI; owns its App Server and Bridge |
 | `records/` | Runtime (gitignored) |
 
 ```bash

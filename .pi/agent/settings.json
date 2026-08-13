@@ -16,9 +16,6 @@
     "maxRetries": 3,
     "baseDelayMs": 2000
   },
-  "enabledModels": [
-    "local-model"
-  ],
   "packages": [
     "npm:pi-autoresearch"
   ],

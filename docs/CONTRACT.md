@@ -3,8 +3,8 @@
 > 用户总入口：[../README.md](../README.md)。  
 > **你在干什么**：让自己的训练项目能被 patrol 监督——不必大改算法仓，通常加契约文件 + 让 launch 读 `overrides.txt`、写 `metrics.jsonl` 即可。
 
-可选 [Codex Bridge](CODEX_BRIDGE.md) 只读取 Patrol 的 `report.md` 路径，不给训练项目增加
-任何输入、输出、日志或通知字段要求。
+可选 [Codex Bridge](CODEX_BRIDGE.md) 通过 Patrol Session 的精确报告路径收发一次性决策，
+不给训练项目增加任何输入、输出、日志或通知字段要求。
 
 任何实验项目只要满足本契约，即可被 **patrol** 自动运营（监测 / 填 GPU / 只改配置探索 / 标准化报告）。**唯一支持的适配器：`generic`。**
 

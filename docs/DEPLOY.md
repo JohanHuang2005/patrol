@@ -80,16 +80,21 @@ tools；小型 Skill 包内的普通文件会一起校验（最多 512 个文件
 ./scripts/patrol.sh token sync --session <id>             # 仅 debug session 有意义
 ```
 
-### 可选 Codex 回灌 sidecar
+### 可选 Codex 回灌 TUI
 
-主流程启动后，可独立启动一个精确 Session → 精确 Codex thread 的本地 sidecar：
+安装后，把日常 `codex` 命令换成 `patrol-codex`。其余 TUI 参数保持原样：
 
 ```bash
-patrol-codex-bridge --root "$(pwd)" --session <id> --thread <codex-thread-uuid>
+patrol-codex -C /path/to/workspace
 ```
 
-它只在 `completed` 或非人工 `stopped` 时发送只读通知；IDE 持有 thread writer 时保持
-`busy`，不会分叉。部署和 UI 限制见 [CODEX_BRIDGE.md](CODEX_BRIDGE.md)。
+不传 `-p` 时，交互式 Codex 使用原来的默认 profile；Patrol Skill 选择的 Agent provider
+与这个 TUI profile 相互独立。
+
+它自动创建仅监听 `127.0.0.1` 随机端口的 App Server，并启动只属于该连接的 Bridge；
+退出 TUI 会同时关闭二者。无需抄 thread UUID、端口或另开 sidecar。多个 TUI 各有随机
+connection ID，Skill 从当前 Codex 启动 Patrol 时会自动冻结对应连接，因此不会串线。
+详见 [CODEX_BRIDGE.md](CODEX_BRIDGE.md)。
 
 ## GPU 策略
 
@@ -135,6 +140,7 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_KEEP_THINK` | debug 模式下保留最近 N 份 patrol briefing |
 | `PATROL_LLM_PROVIDER` / `PATROL_LLM_MODEL` / `PATROL_LLM_THINKING` | Agent-enabled Skill 起草时解析；approve 后以 Session 冻结值为准 |
 | `PATROL_CODEX_THREAD_ID` | 可选 Bridge 的精确目标 thread UUID；否则读取 `CODEX_THREAD_ID` |
+| `PATROL_CODEX_CONNECTION` | `patrol-codex` 自动设置；不要手工复制或跨窗口复用 |
 | `PATROL_CODEX_BIN` | 可选 Bridge 使用的 Codex 可执行文件；默认从 `PATH` 查找 |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
@@ -147,8 +153,8 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | **debug** | 报告 + 审计 | 完整 `journal.jsonl`、`debug/`（ticks、briefings、token…） |
 
 两种模式都可能出现空的内部 `action.lock`；它只用于把 `stop` 与外部 Skill 变更串行，不能作为状态读取。
-显式启用 Codex Bridge 后，该 Session 还会出现 `notifications/`；它是通知事件和 receipt，
-不是新的 Session 状态。
+显式启用 Codex Bridge 后，该 Session 还会出现 `notifications/`；它保存事件、receipt、
+一次性回复和 thread 绑定，不是新的 Session 或 Slurm 状态。
 
 ```bash
 ./scripts/patrol.sh supervise start --records-mode debug --text "…"

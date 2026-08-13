@@ -20,7 +20,8 @@ Project root must contain `patrol.project.yaml` and a launch command that writes
 - preferably `train.log` and `status.json` (monitor also reads legacy `run_state.json` sidecars)
 
 Full spec: `docs/CONTRACT.md`. Template: `examples/toy_project/`.
-The optional Codex Bridge reads Patrol's report and adds no project artifact requirement.
+The optional Codex Bridge exchanges a decision through the Patrol Session and adds no project
+artifact requirement.
 
 ## Steps
 

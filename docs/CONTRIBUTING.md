@@ -109,11 +109,12 @@ does not erase an earlier provider/tool failure. This adds no CLI command: use t
 ### Optional notification events
 
 Notification policy stays outside the generic Session engine and training contract. A Skill with
-explicit evidence requiring outer review may call `NotificationOutbox(store).publish(...)` with a
-bounded summary, stable dedupe key, and exact report path. The optional `patrol-codex-bridge`
-sidecar consumes that event; without the sidecar there is no Codex dependency or delivery behavior.
-Keep provider/model selection and executable actions out of the event. See
-[CODEX_BRIDGE.md](CODEX_BRIDGE.md).
+Sessions created from `patrol-codex` bind to that exact connection at draft time. A Skill with
+explicit evidence requiring outer review may call `ask_codex(...)`, then consume one
+`NotificationOutbox(store).take_decision()`. The only decisions are natural-language `continue` and
+`wait_user`; the Skill decides when to ask and how to apply a reply inside its frozen authority.
+One Codex Bridge may serialize several registered Sessions. Without it there is no Codex delivery.
+See [CODEX_BRIDGE.md](CODEX_BRIDGE.md).
 
 ### Config ownership
 
