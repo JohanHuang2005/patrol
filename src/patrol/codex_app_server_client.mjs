@@ -3,10 +3,10 @@
 const [endpoint, threadId] = process.argv.slice(2);
 const prompt = await readStdin();
 
-function result(status, detail = "", decision = undefined) {
+function result(status, detail = "", reply = undefined) {
   const value = { status };
   if (detail) value.detail = detail.slice(0, 1000);
-  if (decision !== undefined) value.decision = decision;
+  if (reply !== undefined) value.reply = reply;
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
@@ -121,15 +121,6 @@ try {
     const started = await client.request("turn/start", {
       threadId,
       input: [{ type: "text", text: prompt }],
-      outputSchema: {
-        type: "object",
-        properties: {
-          action: { enum: ["continue", "wait_user"] },
-          message: { type: "string", minLength: 1, maxLength: 4000 },
-        },
-        required: ["action", "message"],
-        additionalProperties: false,
-      },
     });
     const turnId = started.turn.id;
     const completed = await client.waitFor(
@@ -141,15 +132,8 @@ try {
     if (completed.params.turn.status !== "completed") {
       result("retryable", `turn ended with status ${completed.params.turn.status}`);
     } else {
-      const decision = JSON.parse(client.agentText.trim());
-      if (
-        !["continue", "wait_user"].includes(decision.action) ||
-        typeof decision.message !== "string" ||
-        !decision.message.trim()
-      ) {
-        throw new Error("turn returned an invalid decision");
-      }
-      result("delivered", "", decision);
+      if (!client.agentText.trim()) throw new Error("turn returned an empty reply");
+      result("delivered", "", client.agentText);
     }
   }
 } catch (error) {

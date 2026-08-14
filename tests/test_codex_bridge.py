@@ -8,9 +8,9 @@ import pytest
 from patrol.codex_bridge import (
     CodexAppServer,
     CodexConnection,
-    CodexDecision,
     CodexDelivery,
     CodexExec,
+    CodexReply,
     CodexTarget,
     NotificationOutbox,
     _codex_command,
@@ -103,21 +103,21 @@ class ContinuingCodex:
     def deliver(self, target: CodexTarget, prompt: str) -> CodexDelivery:
         return CodexDelivery(
             status="delivered",
-            decision=CodexDecision(action="continue", message="inspect the new evidence"),
+            reply=CodexReply(text="inspect the new evidence"),
         )
 
 
 class SequentialCodex:
-    def __init__(self, decisions: list[CodexDecision]) -> None:
-        self.decisions = list(decisions)
+    def __init__(self, replies: list[str]) -> None:
+        self.replies = list(replies)
         self.prompts: list[str] = []
 
     def deliver(self, target: CodexTarget, prompt: str) -> CodexDelivery:
         self.prompts.append(prompt)
-        return CodexDelivery(status="delivered", decision=self.decisions.pop(0))
+        return CodexDelivery(status="delivered", reply=CodexReply(text=self.replies.pop(0)))
 
 
-def test_codex_continue_reply_is_consumed_once_by_the_requesting_session(
+def test_codex_reply_is_consumed_once_by_the_requesting_session(
     tmp_path: Path,
 ) -> None:
     store = SessionStore.create(tmp_path, title_hint="bridge-round-trip")
@@ -147,10 +147,8 @@ def test_codex_continue_reply_is_consumed_once_by_the_requesting_session(
 
     assert delivery.status == "delivered"
     assert delivery.event_id == event.event_id
-    assert outbox.take_decision() == CodexDecision(
-        action="continue", message="inspect the new evidence"
-    )
-    assert outbox.take_decision() is None
+    assert outbox.take_reply() == CodexReply(text="inspect the new evidence")
+    assert outbox.take_reply() is None
 
 
 def test_one_session_has_one_pending_request_and_three_total_handoffs(tmp_path: Path) -> None:
@@ -191,7 +189,7 @@ def test_one_session_has_one_pending_request_and_three_total_handoffs(tmp_path: 
             ).status
             == "delivered"
         )
-        assert NotificationOutbox(store).take_decision() is not None
+        assert NotificationOutbox(store).take_reply() is not None
 
     assert (
         ask_codex(
@@ -236,21 +234,18 @@ def test_one_bridge_routes_multiple_sessions_to_the_same_codex_in_order(
         thread_id=target,
     )
     codex = SequentialCodex(
-        [
-            CodexDecision(action="wait_user", message="ask for the missing requirement"),
-            CodexDecision(action="continue", message="continue the bounded experiment"),
-        ]
+        ["ask for the missing requirement", "continue the bounded experiment"]
     )
 
     assert run_bridge_manager_once(tmp_path, thread_id=target, codex=codex).status == "delivered"
-    assert NotificationOutbox(first).take_decision() == CodexDecision(
-        action="wait_user", message="ask for the missing requirement"
+    assert NotificationOutbox(first).take_reply() == CodexReply(
+        text="ask for the missing requirement"
     )
-    assert NotificationOutbox(second).take_decision() is None
+    assert NotificationOutbox(second).take_reply() is None
 
     assert run_bridge_manager_once(tmp_path, thread_id=target, codex=codex).status == "delivered"
-    assert NotificationOutbox(second).take_decision() == CodexDecision(
-        action="continue", message="continue the bounded experiment"
+    assert NotificationOutbox(second).take_reply() == CodexReply(
+        text="continue the bounded experiment"
     )
     assert first.session_id in codex.prompts[0]
     assert second.session_id in codex.prompts[1]
@@ -297,8 +292,8 @@ def test_connection_manager_never_delivers_another_tui_instance(tmp_path: Path) 
     )
 
     assert result.session_id == first.session_id
-    assert NotificationOutbox(first).take_decision() is not None
-    assert NotificationOutbox(second).take_decision() is None
+    assert NotificationOutbox(first).take_reply() is not None
+    assert NotificationOutbox(second).take_reply() is None
     assert len(NotificationOutbox(second).pending_events()) == 1
 
 
@@ -328,8 +323,8 @@ def test_patrol_tick_requests_codex_then_executes_continue_reply_once(
     class HandoffSkill:
         def on_tick(self, live_store: SessionStore, ref: SkillRef) -> list[dict[str, str]]:
             del ref
-            decision = NotificationOutbox(live_store).take_decision()
-            if decision is None:
+            reply = NotificationOutbox(live_store).take_reply()
+            if reply is None:
                 event = ask_codex(
                     live_store,
                     summary="fixture needs Codex to choose the next action",
@@ -338,10 +333,8 @@ def test_patrol_tick_requests_codex_then_executes_continue_reply_once(
                     thread_id=target,
                 )
                 return [{"action": "awaiting_codex", "event_id": event.event_id}]
-            if decision.action == "continue":
-                continued.write_text(decision.message, encoding="utf-8")
-                return [{"action": "continued", "message": decision.message}]
-            return [{"action": "wait_user", "message": decision.message}]
+            continued.write_text(reply.text, encoding="utf-8")
+            return [{"action": "continued", "message": reply.text}]
 
         def agent_decision(
             self,
@@ -386,7 +379,7 @@ def test_patrol_tick_requests_codex_then_executes_continue_reply_once(
         "message": "inspect the new evidence",
     }
     assert continued.read_text(encoding="utf-8") == "inspect the new evidence"
-    assert NotificationOutbox(store).take_decision() is None
+    assert NotificationOutbox(store).take_reply() is None
 
 
 def test_completed_delivery_records_receipt_and_removes_pending_event(tmp_path: Path) -> None:
@@ -421,9 +414,13 @@ def test_completed_delivery_records_receipt_and_removes_pending_event(tmp_path: 
     assert outbox.pending_events() == []
     assert event.event_id in codex.prompt
     assert str(report.resolve()) in codex.prompt
+    assert "Do not merely acknowledge the event" in codex.prompt
+    assert "khazad-autonomous-task Skill instructions" in codex.prompt
+    assert "do not provide tool-call syntax" in codex.prompt
+    assert "one practical, feasible next-step recommendation" in codex.prompt
 
 
-def test_durable_decision_prevents_duplicate_codex_turn_if_receipt_is_lost(
+def test_durable_reply_prevents_duplicate_codex_turn_if_receipt_is_lost(
     tmp_path: Path,
 ) -> None:
     store = SessionStore.create(tmp_path, title_hint="bridge-reply-before-receipt")
@@ -438,16 +435,14 @@ def test_durable_decision_prevents_duplicate_codex_turn_if_receipt_is_lost(
         event,
         CodexDelivery(
             status="delivered",
-            decision=CodexDecision(action="continue", message="try the bounded fallback"),
+            reply=CodexReply(text="try the bounded fallback"),
         ),
         max_attempts=3,
     )
     (outbox.delivery_dir / f"{event.event_id}.json").unlink()
 
     assert outbox.pending_events() == []
-    assert outbox.take_decision() == CodexDecision(
-        action="continue", message="try the bounded fallback"
-    )
+    assert outbox.take_reply() == CodexReply(text="try the bounded fallback")
 
 
 class UnavailableCodex:
@@ -492,10 +487,7 @@ def test_retryable_delivery_failure_stops_after_bounded_attempts(tmp_path: Path)
     assert second.status == "failed"
     assert first.event_id == second.event_id == event.event_id
     assert outbox.pending_events() == []
-    assert outbox.take_decision() == CodexDecision(
-        action="wait_user",
-        message="Codex handoff failed: temporary transport failure",
-    )
+    assert outbox.take_reply() is None
 
 
 def test_terminal_observer_publishes_completed_but_ignores_manual_stop(tmp_path: Path) -> None:
@@ -514,6 +506,7 @@ def test_terminal_observer_publishes_completed_but_ignores_manual_stop(tmp_path:
     assert event is not None
     assert event.kind == "completed"
     assert event.report_path == str((completed.dir / "report.md").resolve())
+    assert not (completed.dir / "report.md").exists()
 
     stopped = SessionStore.create(tmp_path, title_hint="bridge-manual-stop")
     stopped_meta = SessionMeta(
@@ -547,10 +540,18 @@ def _fake_codex(tmp_path: Path, mode: str) -> list[str]:
                 raise SystemExit(2)
             if "--output-last-message" in sys.argv:
                 output = Path(sys.argv[sys.argv.index("--output-last-message") + 1])
-                output.write_text(
-                    json.dumps({"action": "continue", "message": "run the bounded next step"}),
-                    encoding="utf-8",
-                )
+                decision = json.dumps({"action": "continue", "message": "run the bounded next step"})
+                if mode == "trailing-text":
+                    decision += chr(10) + "I have included the bounded recommendation above."
+                elif mode == "wrapped-text":
+                    decision = "Here is the decision:" + chr(10) + "```json" + chr(10) + decision + chr(10) + "```"
+                elif mode == "plain-text":
+                    decision = (
+                        "Recommendation: inspect the bounded evidence."
+                        + chr(10)
+                        + "Why: the terminal observation is already available."
+                    )
+                output.write_text(decision, encoding="utf-8")
             print(json.dumps({"type": "thread.started", "thread_id": "thread-from-fake"}))
             if mode == "model-mismatch":
                 print(json.dumps({
@@ -589,7 +590,21 @@ def test_codex_exec_adapter_waits_for_turn_completion(tmp_path: Path) -> None:
     result = codex.deliver(target, "bounded notification")
 
     assert result.status == "delivered"
-    assert result.decision == CodexDecision(action="continue", message="run the bounded next step")
+    assert result.reply == CodexReply(text='{"action": "continue", "message": "run the bounded next step"}')
+
+
+@pytest.mark.parametrize("mode", ["trailing-text", "wrapped-text", "plain-text"])
+def test_codex_exec_adapter_transports_the_complete_last_message(
+    tmp_path: Path, mode: str
+) -> None:
+    codex = CodexExec(command=_fake_codex(tmp_path, mode))
+    target = CodexTarget("019ff4e0-e999-7801-8eb1-543ff668b486")
+
+    result = codex.deliver(target, "bounded notification")
+
+    assert result.status == "delivered"
+    assert result.reply is not None
+    assert result.reply.text.strip()
 
 
 def test_codex_exec_adapter_rejects_a_model_mismatch(tmp_path: Path) -> None:
@@ -607,8 +622,8 @@ def test_app_server_adapter_requires_the_exact_connection(tmp_path: Path) -> Non
     helper.write_text(
         "import json, sys\n"
         "sys.stdin.read()\n"
-        "print(json.dumps({'status': 'delivered', 'decision': "
-        "{'action': 'continue', 'message': 'continue safely'}}))\n",
+        "print(json.dumps({'status': 'delivered', 'reply': "
+        "'continue safely'}))\n",
         encoding="utf-8",
     )
     connection = CodexConnection(
@@ -627,8 +642,8 @@ def test_app_server_adapter_requires_the_exact_connection(tmp_path: Path) -> Non
         endpoint=connection.endpoint,
     )
 
-    assert codex.deliver(matching, "bounded notification").decision == CodexDecision(
-        action="continue", message="continue safely"
+    assert codex.deliver(matching, "bounded notification").reply == CodexReply(
+        text="continue safely"
     )
     assert codex.deliver(wrong, "bounded notification").status == "permanent"
 
@@ -819,12 +834,7 @@ def test_bridge_cli_without_session_routes_multiple_registered_sessions(
         dedupe_key="second-cli",
         thread_id=target,
     )
-    codex = SequentialCodex(
-        [
-            CodexDecision(action="continue", message="continue first"),
-            CodexDecision(action="wait_user", message="ask about second"),
-        ]
-    )
+    codex = SequentialCodex(["continue first", "ask about second"])
 
     for expected_session in (first.session_id, second.session_id):
         assert (

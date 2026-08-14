@@ -23,6 +23,7 @@ from patrol.agent_resources import (
     verify_agent_lock,
 )
 from patrol.changes import record_change
+from patrol.codex_handoff import constrain_next_wake
 from patrol.env import env_get
 from patrol.guardrails import get_project_boundary
 from patrol.schedule import apply_triggers, ensure_schedule, sleep_remaining
@@ -338,6 +339,10 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
                 meta.failures = 0
                 store.save_meta(meta)
 
+    meta = store.load_meta() or meta
+    sch = constrain_next_wake(store, sch)
+    _generate_terminal_report(store, meta)
+
     from patrol.token_usage import ensure_token_usage_summary
 
     ensure_token_usage_summary(store)
@@ -384,6 +389,7 @@ def _stopped_tick(
     meta.stopped_reason = reason
     store.save_meta(meta)
     sch = store.load_schedule()
+    _generate_terminal_report(store, meta)
     return {
         "session_id": store.session_id,
         "wakeups": meta.wakeups,
@@ -400,6 +406,24 @@ def _stopped_tick(
         ),
         "status": meta.status,
     }
+
+
+def _generate_terminal_report(store: SessionStore, meta: Any) -> None:
+    """Patrol owns report generation; the Bridge only transports its path."""
+
+    if meta.status not in {"stopped", "completed"}:
+        return
+    try:
+        from patrol.report_final import generate_report
+
+        generate_report(store)
+    except Exception as error:  # noqa: BLE001 - terminal evidence must remain durable
+        append_event(
+            store,
+            role="system",
+            content=f"Final report generation failed: {type(error).__name__}: {str(error)[:500]}",
+            event_type="report_error",
+        )
 
 
 def _pi_failed(result: dict[str, Any] | None, *, isolated: bool) -> bool:
