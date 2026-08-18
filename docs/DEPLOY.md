@@ -41,7 +41,7 @@ Primary UX is chat → `patrol-caller` skill → short plan review → daemon (s
 ./scripts/patrol.sh supervise stop --session <id>
 ```
 
-`stop` 只停 **daemon**（不再加新任务 / tick），**不杀**已在跑的训练。默认后台挂 drain watcher：全部 `running`/`quiet` 结束后发通知（webhook / 桌面）。详见 [mcp.md](mcp.md)。
+`stop` 只停 **daemon**（不再加新任务 / tick），**不杀**已在跑的训练。默认后台挂 drain watcher：全部 `running`/`quiet` 结束后发 `workloads_drained`。打满 `max_wakeups` / `max_wall_hours` 则**立即**发通知（不等 drain）。详见 [mcp.md](mcp.md)。
 
 带客户 skill：
 
@@ -124,7 +124,7 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 | `PATROL_NOTIFY_TEAMS_FORMAT` | `adaptive`（默认，适配「发到聊天/频道」Workflow）或 `text` / `messagecard` |
 | `PATROL_NOTIFY_FILE` | 追加 JSONL 收件箱；默认 `~/.patrol/notify_inbox.jsonl`；设 `0` 关闭 |
 | `PATROL_NOTIFY_DESKTOP` | 默认关；设 `1` 时用 `notify-send`（无桌面的服务器请保持关） |
-| `PATROL_NOTIFY_ON_STOP` | `1`（默认）时 `stop` 后自动挂 drain watcher |
+| `PATROL_NOTIFY_ON_STOP` | `1`（默认）时 `stop` 后自动挂 drain watcher；预算打满也立刻发通知 |
 | `PATROL_NOTIFY_POLL_SEC` | drain 轮询间隔秒（默认 15） |
 
 详见 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。MCP 配置见 [mcp.md](mcp.md)。

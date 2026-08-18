@@ -176,9 +176,9 @@ def run_session_tick(store: SessionStore, *, invoke_pi: bool = False) -> dict[st
 
     notify_result = None
     try:
-        from patrol.notify import try_notify_if_drained_on_tick
+        from patrol.notify import notify_after_tick_stop
 
-        notify_result = try_notify_if_drained_on_tick(store)
+        notify_result = notify_after_tick_stop(store)
     except Exception:  # noqa: BLE001
         notify_result = None
 

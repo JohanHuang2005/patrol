@@ -12,6 +12,8 @@ from patrol.notify import (
     build_payload,
     dispatch_notify,
     is_drained,
+    notify_after_tick_stop,
+    notify_on_budget_stop,
     notify_send_if_drained,
     notify_status,
     notify_test,
@@ -141,6 +143,55 @@ def test_file_inbox_without_webhook(tmp_path: Path, monkeypatch):
     lines = inbox.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 1
     assert json.loads(lines[0])["kind"] == "workloads_drained"
+
+
+def test_budget_stop_notifies_even_if_not_drained(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PATROL_NOTIFY_DESKTOP", "0")
+    monkeypatch.setenv("PATROL_NOTIFY_FILE", str(tmp_path / "inbox.jsonl"))
+    monkeypatch.delenv("PATROL_NOTIFY_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("PATROL_NOTIFY_TEAMS_WEBHOOK_URL", raising=False)
+
+    running = RunRecord(run_id="r1", status="running", label="r1")
+    store = _store_with_runtime(tmp_path, runs={"r1": running})
+    meta = store.load_meta()
+    assert meta is not None
+    meta.stopped_reason = "max_wakeups"
+    store.save_meta(meta)
+
+    assert not is_drained(store)
+    out = notify_on_budget_stop(store)
+    assert out is not None
+    assert out["ok"]
+    assert not out.get("skipped")
+    assert out["payload"]["kind"] == "max_wakeups"
+    assert out["payload"]["stopped_reason"] == "max_wakeups"
+    assert out["payload"]["active_run_ids"] == ["r1"]
+    assert already_notified(store)
+    inbox = (tmp_path / "inbox.jsonl").read_text(encoding="utf-8")
+    assert "max_wakeups" in inbox
+
+    again = notify_on_budget_stop(store)
+    assert again is not None
+    assert again.get("skipped")
+
+
+def test_notify_after_tick_stop_uses_budget_path(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PATROL_NOTIFY_DESKTOP", "0")
+    monkeypatch.setenv("PATROL_NOTIFY_FILE", str(tmp_path / "inbox.jsonl"))
+    monkeypatch.delenv("PATROL_NOTIFY_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("PATROL_NOTIFY_TEAMS_WEBHOOK_URL", raising=False)
+
+    done = RunRecord(run_id="d1", status="done", label="d1")
+    store = _store_with_runtime(tmp_path, runs={"d1": done})
+    meta = store.load_meta()
+    assert meta is not None
+    meta.stopped_reason = "max_wall_hours"
+    store.save_meta(meta)
+
+    out = notify_after_tick_stop(store)
+    assert out is not None
+    assert out["payload"]["kind"] == "max_wall_hours"
+    assert already_notified(store)
 
 
 def test_notify_send_requires_drain(tmp_path: Path, monkeypatch):

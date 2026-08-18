@@ -99,7 +99,8 @@ Notes:
 
 - Prefer outer three intents for humans; do **not** outer-poll `patrol_run_tick` with `pi=true`.
 - `supervise stop` / `run stop` stops the **daemon only** (in-flight GPU jobs keep running) and starts a **drain watcher**.
-- Notification fires when exploration is stopped **and** no runs are `running`/`quiet` (queued leftovers after stop do not block).
+- Notification fires when exploration is stopped **and** no runs are `running`/`quiet` (queued leftovers after stop do not block) — kind `workloads_drained`.
+- Hitting `max_wakeups` / `max_wall_hours` notifies **immediately** (kinds `max_wakeups` / `max_wall_hours`) even if jobs are still `running`/`quiet`.
 
 ## Notify CLI (same backend)
 
@@ -119,7 +120,7 @@ Env (also in [DEPLOY.md](DEPLOY.md)):
 | `PATROL_NOTIFY_TEAMS_FORMAT` | `adaptive` | `adaptive`（推荐）/ `text` / `messagecard` |
 | `PATROL_NOTIFY_FILE` | `~/.patrol/notify_inbox.jsonl` | Append JSONL inbox; set `0` to disable |
 | `PATROL_NOTIFY_DESKTOP` | `0` | `notify-send` (usually useless on headless servers) |
-| `PATROL_NOTIFY_ON_STOP` | `1` | auto watch after stop |
+| `PATROL_NOTIFY_ON_STOP` | `1` | auto watch after stop; also notify immediately on budget stop |
 | `PATROL_NOTIFY_POLL_SEC` | `15` | drain poll interval |
 
 **Headless / 服务器推荐：** 配 `PATROL_NOTIFY_TEAMS_WEBHOOK_URL`，并用 `tail -f ~/.patrol/notify_inbox.jsonl` 看本地收件箱。桌面弹窗不是必需。

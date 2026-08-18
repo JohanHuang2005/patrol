@@ -145,7 +145,8 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 
 ## C. 通知（可选）
 
-stop 后无 `running`/`quiet` 任务 → 发 `workloads_drained`。
+stop 后无 `running`/`quiet` 任务 → 发 `workloads_drained`。  
+打满 `max_wakeups` / `max_wall_hours` → **立刻**发 `max_wakeups` / `max_wall_hours`（不等 drain；在飞任务仍会写在卡片的 active runs 里）。
 
 - Teams：配 `PATROL_NOTIFY_TEAMS_WEBHOOK_URL`（见 [mcp.md](mcp.md)）  
 - 本地收件箱：默认 `~/.patrol/notify_inbox.jsonl`  

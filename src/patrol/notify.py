@@ -22,6 +22,7 @@ _ACTIVE = frozenset({"running", "quiet"})
 _SENT_MARKER = "notify_sent.json"
 _NOTIFY_LOG = "notify.jsonl"
 _WATCH_PID = "notify.pid"
+BUDGET_STOP_REASONS = frozenset({"max_wakeups", "max_wall_hours"})
 
 
 def workloads_active(state: CampaignState | None) -> list[RunRecord]:
@@ -216,6 +217,9 @@ def _teams_facts(payload: dict[str, Any]) -> list[dict[str, str]]:
             {"name": "Time", "value": ts},
         ]
     )
+    reason = payload.get("stopped_reason")
+    if reason:
+        facts.append({"name": "Reason", "value": str(reason)})
     return facts
 
 
@@ -588,6 +592,23 @@ def maybe_start_watch_after_stop(store: SessionStore) -> dict[str, Any] | None:
     return start_watch_background(store)
 
 
+def notify_on_budget_stop(store: SessionStore) -> dict[str, Any] | None:
+    """Immediate mentor notify when wakeup/wall budget hits (does not wait for drain)."""
+    if not env_truthy("PATROL_NOTIFY_ON_STOP", "1"):
+        return {"ok": False, "skipped": True, "reason": "PATROL_NOTIFY_ON_STOP off"}
+    meta = store.load_meta()
+    if meta is None or meta.status != "stopped":
+        return None
+    reason = meta.stopped_reason
+    if reason not in BUDGET_STOP_REASONS:
+        return None
+    if already_notified(store):
+        return {"ok": True, "skipped": True, "reason": "already_notified"}
+    state = refresh_workloads(store)
+    payload = build_payload(store, kind=str(reason), state=state)
+    return dispatch_notify(store, payload)
+
+
 def try_notify_if_drained_on_tick(store: SessionStore) -> dict[str, Any] | None:
     """Optional double-check at end of a tick when session already stopped."""
     if not exploration_stopped(store):
@@ -597,3 +618,11 @@ def try_notify_if_drained_on_tick(store: SessionStore) -> dict[str, Any] | None:
     if not is_drained(store):
         return None
     return dispatch_notify(store, build_payload(store))
+
+
+def notify_after_tick_stop(store: SessionStore) -> dict[str, Any] | None:
+    """End-of-tick notify: budget exhaustion fires immediately; otherwise drain-only."""
+    meta = store.load_meta()
+    if meta and meta.status == "stopped" and meta.stopped_reason in BUDGET_STOP_REASONS:
+        return notify_on_budget_stop(store)
+    return try_notify_if_drained_on_tick(store)

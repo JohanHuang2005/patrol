@@ -10,7 +10,7 @@ Chat-first experiment supervision: tell Cursor / Codex / Claude what to watch an
 
 You only need three intents: **start / report / stop**.
 
-> GitHub: [JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **v4 `v4.0`** · **not on PyPI** · install with `pip install -e .` · MIT  
+> GitHub: [JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **v4 `v4.1`** · **not on PyPI** · install with `pip install -e .` · MIT  
 > Adapting your own project is deliberately small → [docs/ADAPT.md](docs/ADAPT.md)
 
 ---

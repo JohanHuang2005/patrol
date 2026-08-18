@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.0 — 2026-08-18
+
+Headline: **budget-stop notify**.
+
+- Hitting `max_wakeups` / `max_wall_hours` sends Teams/webhook/file immediately (`kind=max_wakeups` / `max_wall_hours`). It no longer waits for `workloads_drained` (in-flight runs no longer swallow the mentor card).
+- Explicit `supervise stop` / `run stop` still waits for drain, then sends `workloads_drained`.
+
+Git tag: `v4.1` · Package: `4.1.0`
+
 ## 4.0.0 — 2026-08-18 (v4 first)
 
 Start of the **v4** line. Headline: **Original brief on duty** + **queue stacks** (no supersede / no parent merge).
@@ -124,6 +133,7 @@ Git tag: `v1.6` · **GitHub Release: v1 final**
 
 | Tag | Theme |
 |-----|--------|
-| **v4.0** | **v4 first** (Original brief + stackable queue + `patrol_queue_cancel`) |
+| v4.0 | **v4 first** (Original brief + stackable queue + `patrol_queue_cancel`) |
+| **v4.1** | Budget-stop notify (`max_wakeups` / `max_wall_hours` fire immediately) |
 
 **GitHub Releases policy:** only line finals / line firsts — `v1.6`, `v2.2`, `v3.2`, `v4.0` (Latest). Intermediate tags may exist without a Release.

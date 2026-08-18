@@ -10,7 +10,7 @@
 
 外层只需三句话：**开始 / 出报告 / 停下**。
 
-> GitHub：[JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **v4 `v4.0`** · **不发布 PyPI** · 安装用 `pip install -e .` · MIT  
+> GitHub：[JohanHuang2005/patrol](https://github.com/JohanHuang2005/patrol) · **v4 `v4.1`** · **不发布 PyPI** · 安装用 `pip install -e .` · MIT  
 > 适配自己的项目不难 → [docs/ADAPT.md](docs/ADAPT.md)
 
 ---
