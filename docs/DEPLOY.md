@@ -57,7 +57,7 @@ Primary UX is chat → `patrol-caller` skill → short plan review → daemon (s
 
 ```bash
 ./scripts/pi.sh
-# Drafting：patrol_plan_* ；Patrol：patrol_enqueue · patrol_update_hardware · patrol_report · patrol_plan_get
+# Drafting：patrol_plan_* ；Patrol：patrol_enqueue · patrol_queue_cancel · patrol_update_hardware · patrol_report · patrol_plan_get
 # 文档：.pi/skills/patrol-ops/SKILL.md
 ```
 
@@ -73,6 +73,7 @@ Primary UX is chat → `patrol-caller` skill → short plan review → daemon (s
 ./scripts/patrol.sh run resume --session <id>             # 恢复中断的 daemon
 ./scripts/patrol.sh report --session <id>
 ./scripts/patrol.sh enqueue --session <id> --override key=value
+./scripts/patrol.sh queue-cancel --session <id> --run-id <rid> --reason "conflicts with brief"
 ./scripts/patrol.sh update-hardware --session <id> --launch-reserve-mb 768 --max-jobs-per-gpu 4
 ./scripts/patrol.sh attach --session <id> --run-dir <path>
 ./scripts/patrol.sh token sync --session <id>             # 仅 debug session 有意义
@@ -156,7 +157,7 @@ approve 后预算冻结在 `runtime.json` 的 `frozen_budgets`；**已 approve �
 
 - `PATROL_MODE=1` + `PATROL_PROJECT_ROOT=<abs path>`：Pi 仅启用 `patrol_*` 工具；`read` / `write` / `edit` / `bash` 均限制在项目根内（write/edit/bash 在边界内也直接拒绝，强制走 whitelist）。
 - 可选禁止写入前缀：`PATROL_FORBIDDEN_WRITE_PREFIXES=/path/to/read_only_tree`（逗号分隔；默认空）。
-- 运行期配置变更必须走 `patrol_enqueue`（已批准 whitelist 内 overrides）；装箱参数走 `patrol_update_hardware`。approve 后人审字段不可变，扩白名单须新 session。
+- 运行期配置变更必须走 `patrol_enqueue`（已批准 whitelist 内 overrides）；无效 queued 项用 `patrol_queue_cancel`；装箱参数走 `patrol_update_hardware`。approve 后人审字段不可变，扩白名单须新 session。
 - 失败恢复：launch fail → `manual`；训练终态靠新 enqueue 换配置，**不会**自动同配置重跑。
 
 ## Layout

@@ -23,6 +23,7 @@ EXPECTED_TOOLS = {
     "patrol_run_stop",
     "patrol_run_resume",
     "patrol_enqueue",
+    "patrol_queue_cancel",
     "patrol_update_hardware",
     "patrol_attach",
     "patrol_schedule",

@@ -45,6 +45,7 @@ def _minimal_store(tmp_path: Path) -> SessionStore:
         ],
     )
     store.save_plan(plan)
+    store.write_brief("phase2: first enqueue max_optimizer_steps=2500 then 5000")
     store.state_path.write_text(
         json.dumps(
             {
@@ -119,6 +120,8 @@ def test_build_briefing_does_not_inline_status_md(tmp_path: Path):
     assert "status.md (head)" not in briefing
     assert "Ops digest" in briefing
     assert "filler line" not in briefing
+    assert "## Original brief" in briefing
+    assert "phase2: first enqueue max_optimizer_steps=2500 then 5000" in briefing
 
 
 def test_plan_and_tick_summaries():
@@ -298,4 +301,6 @@ def test_explore_history_includes_config_effect_and_hypothesis(tmp_path: Path):
     block = format_experiment_briefing_block(store, ref, approved=True)
     assert "Explore history (config → effect)" in block
     assert "lr=0.01" in block
-    assert "Read `explore_history` before enqueue" in block
+    assert "Read Original brief + `explore_history` before enqueue" in block
+    assert "patrol_queue_cancel" in block
+    assert "do not inherit parent overrides" in block

@@ -67,7 +67,7 @@ flowchart TB
 | Monitor | `monitor.py` | Read `metrics.jsonl`, infer done/failed/stalled |
 | Guardrails | `guardrails.py` | Whitelist-only overrides; project boundary via skill capability |
 | Notify | `notify.py` + `Skill.enrich_notify` | Drain detect + Teams/webhook/file; skill owns card content |
-| Pi | `.pi/extensions/patrol/` + `patrol-ops` | Inner patrol via `patrol_enqueue` (approved whitelist only) |
+| Pi | `.pi/extensions/patrol/` + `patrol-ops` | Inner patrol via `patrol_enqueue` / `patrol_queue_cancel` (approved whitelist only) |
 
 ### Skill vs agent vs project
 

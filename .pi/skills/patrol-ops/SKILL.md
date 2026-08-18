@@ -14,7 +14,7 @@ Sessions may bind **built-in** skills (`experiment`, `download`) or **customer**
 Supported tools:
 
 - Drafting (pre-approve): `patrol_plan_start` / `patrol_plan_revise` / `patrol_plan_approve` / `patrol_plan_get`
-- Patrol (post-approve): `patrol_enqueue` / `patrol_update_hardware` / `patrol_report` / `patrol_plan_get`（只读契约）
+- Patrol (post-approve): `patrol_enqueue` / `patrol_queue_cancel` / `patrol_update_hardware` / `patrol_report` / `patrol_plan_get`（只读契约）
 - Other: `patrol_run_tick` / `patrol_skills`
 
 Flow: draft plan → **show human a short review** (skill source / whitelist / objective / seed) → approve → tick/daemon.
@@ -24,7 +24,8 @@ One **supervision task** = one session under `records/<session_id>/`
 
 ## Explore / patrol
 
-- **Read `explore_history` in the briefing** before enqueue when present.
+- **Read Original brief + `explore_history`** before enqueue.
+- Enqueue a **single whitelist key** relative to seed/defaults — do **not** inherit parent overrides.
 - Prefer enqueue from a strong parent (often `global_best` or baseline), but choose based on evidence — not a hard rule.
 - Do **not** repeat override sets that already failed or regressed vs baseline.
 - **Aim to beat baseline / global best** on the primary metric; secondary metrics are for context/reporting.
@@ -34,6 +35,7 @@ One **supervision task** = one session under `records/<session_id>/`
 - **Config exploration MUST use `patrol_enqueue`** (whitelist overrides only).
 - If a knob is missing from the approved whitelist, stay within whitelist or ask the human to start a **new session**.
 - Enqueue when `queue_len < queue_capacity`. Backpressure when full.
+- Queued siblings stay queued. Cancel invalid queued items with `patrol_queue_cancel` (never running).
 - Do not call `patrol_run_tick` with `pi=true` from inside a Pi patrol (recursion).
 
 ## GPU packing (adaptive)

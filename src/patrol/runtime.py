@@ -21,6 +21,20 @@ from patrol.changes import record_change
 from patrol.guardrails import get_project_boundary
 from patrol.timefmt import format_cst
 
+ORIGINAL_BRIEF_MAX_CHARS = 12000
+
+
+def _original_brief_section(store: SessionStore) -> str:
+    text = (store.load_brief() or "").strip()
+    if not text:
+        return "_(no original brief)_"
+    if len(text) > ORIGINAL_BRIEF_MAX_CHARS:
+        return (
+            text[:ORIGINAL_BRIEF_MAX_CHARS].rstrip()
+            + f"\n\n_(truncated; {len(text)} chars total)_"
+        )
+    return text
+
 
 def _roll_think_dir(think_dir: Path, *, keep: int = 5) -> None:
     if not think_dir.is_dir():
@@ -47,6 +61,9 @@ def build_briefing(store: SessionStore) -> str:
         "",
         "## Goal",
         (plan.goal if plan else ""),
+        "",
+        "## Original brief",
+        _original_brief_section(store),
         "",
         "## Success criteria",
         (plan.success_criteria if plan else ""),
@@ -321,7 +338,8 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         patrol_env["PATROL_PROJECT_ROOT"] = str(boundary)
     prompt = (
         "You are on patrol for an approved session. Follow the briefing.\n"
-        "Use patrol tools only (`patrol_enqueue`, `patrol_update_hardware`, `patrol_report`, `patrol_plan_get`). "
+        "Use patrol tools only (`patrol_enqueue`, `patrol_queue_cancel`, `patrol_update_hardware`, "
+        "`patrol_report`, `patrol_plan_get`). "
         "Human-reviewed fields (whitelist, objective, gpus, seed, project_root) are immutable after approve. "
         "Config exploration MUST go through patrol_enqueue (whitelist overrides only) — never patrol_plan_revise. "
         "GPU packing knobs (`idle_min_free_mb`, `launch_reserve_mb`, `max_jobs_per_gpu`) may be tuned via "
@@ -330,7 +348,13 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         "Do not use shell/write/edit to change training config or project code.\n"
         "Patrol filesystem access is limited to PATROL_PROJECT_ROOT; "
         "never write under PATROL_FORBIDDEN_WRITE_PREFIXES paths.\n"
-        "Do not re-read project source — ops digest + explore_history are in the briefing.\n"
+        "Do not re-read project source — Original brief + ops digest + explore_history are in the briefing.\n"
+        "Follow the Original brief (explore order, one whitelist key per trial, allowed values).\n"
+        "Enqueue a single-factor override set relative to the seed/defaults — do not inherit parent overrides.\n"
+        "Queued siblings from the same parent stay queued; do not assume they are replaced.\n"
+        "If queued items conflict with the Original brief or already-regressed directions, "
+        "cancel them with patrol_queue_cancel (queued only; never kill running) before enqueueing more.\n"
+        "Respect max_new_variants_per_tick from the approved explore config.\n"
         "Before enqueue: read explore_history (prior overrides/effective configs, metrics, Δ vs baseline, "
         "hypotheses, outcomes). Prefer forking from explore_history.global_best (or baseline). "
         "Do not repeat overrides that already failed or regressed.\n"
@@ -342,8 +366,7 @@ def _maybe_run_pi(store: SessionStore, briefing: str) -> dict[str, Any]:
         "If a knob is missing from whitelist, do NOT revise the plan — stay within the approved whitelist "
         "(expanding whitelist requires a new session / human re-approve before run).\n"
         "Enqueue when queue has capacity (see digest `queue_len` / `queue_capacity`). "
-        "New enqueue from the same parent replaces its pending queued siblings. "
-        "If `enqueue_backpressure=true`, wait for launch/completion before enqueueing more.\n"
+        "If `enqueue_backpressure=true`, wait for launch/completion or cancel invalid queued runs first.\n"
         "Do not invoke patrol_run_tick with pi=true from inside this patrol.\n\n"
         + briefing
     )

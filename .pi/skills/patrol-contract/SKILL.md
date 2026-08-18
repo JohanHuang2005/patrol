@@ -34,7 +34,7 @@ Full spec: `docs/CONTRACT.md`. Template: `examples/toy_project/`.
 
 ## Config-only policy
 
-Exploration may only change approved whitelist keys in `overrides.txt` / Hydra overrides — not training source files. After approve, runtime config changes go through `patrol_enqueue` only; packing knobs via `patrol_update_hardware`. Do not use `patrol_plan_revise` on patrol (see `.pi/skills/patrol-ops`).
+Exploration may only change approved whitelist keys in `overrides.txt` / Hydra overrides — not training source files. After approve, runtime config changes go through `patrol_enqueue` only; invalid queued runs via `patrol_queue_cancel`; packing knobs via `patrol_update_hardware`. Do not use `patrol_plan_revise` on patrol (see `.pi/skills/patrol-ops`).
 
 ## Removed / do not use
 

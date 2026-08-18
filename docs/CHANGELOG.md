@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.0.0 — 2026-08-18 (v4 first)
+
+Start of the **v4** line. Headline: **Original brief on duty** + **queue stacks** (no supersede / no parent merge).
+
+- Briefing injects **Original brief** (`store.load_brief()`) after Goal; ops digest lists queued run_id / overrides / parent
+- Enqueue is **single-factor vs seed/defaults** — child overrides are the new whitelist keys only (no parent merge)
+- Same-parent queued siblings **stay queued**; `supersede_queued_from_parent` removed
+- `explore.max_new_variants_per_tick` is enforced per Engine tick
+- New `patrol_queue_cancel` (CLI `queue-cancel` / MCP / Pi tool) cancels **queued** runs only — never kills running
+- Pi prompt / patrol-ops: read the queue, cancel items that conflict with the Original brief, then enqueue
+
+Git tag: `v4.0` · Package: `4.0.0` · **GitHub Release: v4 first (Latest)**
+
 ## 3.2.0 — 2026-08-12 (v3 final)
 
 Final release of the **v3** line. Headline: **skill-scoped mentor notify** + durable MCP/Teams path.
@@ -9,7 +22,7 @@ Final release of the **v3** line. Headline: **skill-scoped mentor notify** + dur
 - Docs: [ADAPT.md](ADAPT.md) (project + skill adaptation, friendly checklist); CONTRIBUTING / ARCHITECTURE / CHANGELOG aligned
 - CI: duck-type skill loading so Protocol optional hooks do not break plugins
 
-Git tag: `v3.2` · Package: `3.2.0` · **GitHub Release: v3 final (Latest)**
+Git tag: `v3.2` · Package: `3.2.0` · **GitHub Release: v3 final**
 
 ## 3.1.0 — 2026-08-12
 
@@ -107,4 +120,10 @@ Git tag: `v1.6` · **GitHub Release: v1 final**
 | v3.1 | Teams Adaptive Card + file inbox (was `v3.0.1`) |
 | **v3.2** | **v3 final** (skill-scoped notify + ADAPT docs) |
 
-**GitHub Releases policy:** only line finals — `v1.6`, `v2.2`, `v3.2` (Latest). Intermediate tags may exist without a Release.
+### v4 line
+
+| Tag | Theme |
+|-----|--------|
+| **v4.0** | **v4 first** (Original brief + stackable queue + `patrol_queue_cancel`) |
+
+**GitHub Releases policy:** only line finals / line firsts — `v1.6`, `v2.2`, `v3.2`, `v4.0` (Latest). Intermediate tags may exist without a Release.

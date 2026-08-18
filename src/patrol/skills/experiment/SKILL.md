@@ -60,4 +60,7 @@ After `patrol plan approve`（或 `supervise start --approve`），可执行契�
 - Empty `gpus` = share idle pool for this Linux user; other users' cards are excluded.
 - Explore via `patrol_enqueue` must aim to beat baseline/global best; same-direction
   consecutive regressions ≥3 → `direction_exhausted` (change knobs).
+- Enqueue is single-factor vs seed/defaults (no parent-override merge). Queued siblings stay queued;
+  cancel invalid queued runs with `patrol_queue_cancel`.
+- Briefing includes the Original brief and a queued list (run_id / overrides / parent).
 - Optional ops env overrides: `PATROL_GPU_*`, `PATROL_MAX_QUEUE_DEPTH` (take precedence when set).

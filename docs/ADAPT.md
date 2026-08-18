@@ -169,5 +169,5 @@ stop 后无 `running`/`quiet` 任务 → 发 `workloads_drained`。
 
 ## 版本说明
 
-本指南对应 **v3 最终版（3.2）** 行为：MCP、drain 通知、按 skill 丰富通知卡片、外部 skill 可选 `enrich_notify`。  
-历史线：v1 最终 `v1.6` · v2 最终 `v2.2` · v3 最终 `v3.2`。
+本指南对应 **v4（4.0）** 行为：Original brief 进值班、队列堆积不 supersede、enqueue 不合并 parent overrides、`patrol_queue_cancel`。  
+历史线：v1 最终 `v1.6` · v2 最终 `v2.2` · v3 最终 `v3.2` · v4 首发 `v4.0`。

@@ -223,6 +223,18 @@ def create_mcp() -> Any:
         return _json_dump(_run_cli(argv))
 
     @mcp.tool()
+    def patrol_queue_cancel(
+        session: str,
+        run_id: str,
+        reason: str = "cancelled_by_pi",
+    ) -> str:
+        """Cancel a queued run. Does not kill running or quiet jobs."""
+        argv = ["queue-cancel", "--session", session, "--run-id", run_id]
+        if reason:
+            argv.extend(["--reason", reason])
+        return _json_dump(_run_cli(argv))
+
+    @mcp.tool()
     def patrol_update_hardware(
         session: str,
         idle_min_free_mb: Optional[int] = None,

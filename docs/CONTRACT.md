@@ -129,7 +129,7 @@ seed_queue:
 - 不允许通过 shell/改代码绕过 whitelist 改超参。
 - Explore：enqueue 的 override **key 集合**记为 direction；子 run 相对 enqueue 时的 reference（baseline / global best）连续变差 ≥3 次 → 拒绝同方向（`direction_exhausted`），须换 knob 组合。荒谬数值（如过大 `batch_size`）可由 sanity bounds 拒绝。
 - GPU：有**非当前 Linux 用户** compute 进程的卡对 patrol 不可用；`gpus: []` 表示在本用户可用池中交叉选卡。同 session 可按显存装箱共卡（`hardware.idle_min_free_mb` / `launch_reserve_mb` / `max_jobs_per_gpu`）；默认 `max_jobs_per_gpu=1`，巡逻可用 `patrol update-hardware` 按实测显存调高并发。
-- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`PATROL_PROJECT_ROOT`）：`read`/`write`/`edit`/`bash` 均沙箱化；`write`/`edit`/`bash` 即使在边界内也拒绝（只许 `patrol_enqueue` / `patrol_update_hardware`；完整 `patrol_plan_revise` 在巡逻中禁用）。
+- Patrol 模式限制 Pi 文件访问在 `project_root` 内（`PATROL_PROJECT_ROOT`）：`read`/`write`/`edit`/`bash` 均沙箱化；`write`/`edit`/`bash` 即使在边界内也拒绝（只许 `patrol_enqueue` / `patrol_queue_cancel` / `patrol_update_hardware`；完整 `patrol_plan_revise` 在巡逻中禁用）。
 - 可选禁止写入前缀：`PATROL_FORBIDDEN_WRITE_PREFIXES`（逗号分隔绝对路径；默认空）。
 - 新 run = 新目录 + 新进程；不在训练中 kill+relaunch。
 - **launch 必须带回 `run_dir`**，否则无法监测指标。

@@ -91,7 +91,7 @@ Add the same stdio server under Codex MCP settings (command / args / cwd / env a
 | Outer | `patrol_supervise_start` / `report` / `stop`, `patrol_skills` |
 | Plan | `patrol_plan_start` / `revise` / `approve` / `get` |
 | Run | `patrol_run_start` / `tick` / `stop` / `resume` |
-| Explore | `patrol_enqueue`, `patrol_update_hardware`, `patrol_attach`, `patrol_schedule` |
+| Explore | `patrol_enqueue`, `patrol_queue_cancel`, `patrol_update_hardware`, `patrol_attach`, `patrol_schedule` |
 | Report | `patrol_report`, `patrol_session`, `patrol_token_sync`, `patrol_records_cleanup` |
 | Notify | `patrol_notify_status` / `watch` / `test` / `send`, `patrol_wait_until_drained` |
 

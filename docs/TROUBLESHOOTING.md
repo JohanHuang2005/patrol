@@ -39,12 +39,14 @@
 
 **Design**:
 - Queue depth from skill `hardware.max_queue_depth` (or `max(2, 2×GPU)`); optional `PATROL_MAX_QUEUE_DEPTH` env override. When full, `patrol_enqueue` returns skip reason `queue_backpressure`.
-- New enqueue from the same parent **replaces** its pending queued siblings (status `skipped`, reason `superseded_by_new_enqueue_from:…`). Latest Pi hypothesis wins; already-running children are untouched.
+- Queued siblings from the same parent **stay queued**. Enqueue does not supersede. Cancel invalid queued items with `patrol_queue_cancel` (CLI `queue-cancel`); running jobs are untouched.
+- `explore.max_new_variants_per_tick` caps how many new queued variants Pi can add per wake.
 
 **Actions**:
-1. Check ops digest: `queue_len`, `queue_capacity`, `enqueue_backpressure`.
-2. If backpressure, wait for tick to launch or runs to finish before more enqueue.
-3. Tune `PATROL_MAX_QUEUE_DEPTH` if you want more parallel pending configs per GPU slot.
+1. Check ops digest: `queue_len`, `queue_capacity`, `enqueue_backpressure`, and the queued list (run_id / overrides / parent).
+2. Cancel queued items that conflict with the Original brief, duplicate an already-tried set, or sit on a regressed direction.
+3. If backpressure remains, wait for tick to launch or runs to finish before more enqueue.
+4. Tune `PATROL_MAX_QUEUE_DEPTH` if you want more parallel pending configs per GPU slot.
 
 ## File name too long (run_dir / variant chain)
 

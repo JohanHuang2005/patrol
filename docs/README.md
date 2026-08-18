@@ -11,7 +11,7 @@ Topic docs below are bilingual / progressively English.
 | [CONTRIBUTING.md](CONTRIBUTING.md) | External skills + PR |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Internal layers |
 | [DEPLOY.md](DEPLOY.md) | Install / GPU / env |
-| [CHANGELOG.md](CHANGELOG.md) | Versions (`v1.6` / `v2.2` / `v3.2` finals) |
+| [CHANGELOG.md](CHANGELOG.md) | Versions (`v1.6` / `v2.2` / `v3.2` finals · `v4.0` first) |
 
 ## Users (supervise experiments)
 

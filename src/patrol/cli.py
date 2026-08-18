@@ -112,6 +112,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     enq.add_argument("--hypothesis", default="", help="Short reason for this explore step")
 
+    qc = sub.add_parser(
+        "queue-cancel",
+        help="Cancel a queued run (does not kill running)",
+    )
+    qc.add_argument("--session", required=True)
+    qc.add_argument("--run-id", required=True, help="Queued run_id to drop")
+    qc.add_argument("--reason", default="cancelled_by_pi", help="Why this queued item is invalid")
+
     uh = sub.add_parser(
         "update-hardware",
         help="Update GPU packing hardware knobs (post-approve; does not touch whitelist/seed/gpus)",
@@ -375,6 +383,45 @@ def main(argv: list[str] | None = None) -> int:
                     "child_run_id": child.run_id,
                     "status": child.status,
                     "overrides": overrides,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.cmd == "queue-cancel":
+        from patrol.session_engine import engine_for_session
+
+        store = _open_session(root, args.session)
+        engine = engine_for_session(store)
+        rec = engine.cancel_queued(
+            run_id=str(args.run_id),
+            reason=str(args.reason or "cancelled_by_pi"),
+        )
+        if rec is None:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "session": store.session_id,
+                        "run_id": args.run_id,
+                        "hint": "only queued runs can be cancelled; check journal.jsonl (not_queued)",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 1
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "session": store.session_id,
+                    "run_id": rec.run_id,
+                    "status": rec.status,
+                    "next_action": rec.next_action,
+                    "reason": rec.terminal_reason,
                 },
                 ensure_ascii=False,
                 indent=2,

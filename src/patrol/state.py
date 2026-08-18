@@ -101,6 +101,8 @@ class CampaignState:
     frozen_budgets: dict[str, Any] | None = None
     # direction_key -> {consecutive_failures, trials, ...}
     explore_dirs: dict[str, Any] = field(default_factory=dict)
+    # Enqueues since the last Engine.tick reset (enforces max_new_variants_per_tick).
+    variants_this_tick: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -114,6 +116,7 @@ class CampaignState:
             "queue_order": list(self.queue_order),
             "frozen_budgets": self.frozen_budgets,
             "explore_dirs": dict(self.explore_dirs or {}),
+            "variants_this_tick": int(self.variants_this_tick or 0),
             "runs": {k: v.to_dict() for k, v in self.runs.items()},
         }
 
@@ -174,6 +177,7 @@ class CampaignState:
             queue_order=list(data.get("queue_order") or []),
             frozen_budgets=frozen,
             explore_dirs=explore_dirs,
+            variants_this_tick=int(data.get("variants_this_tick") or 0),
         )
 
 

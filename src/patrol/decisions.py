@@ -20,7 +20,7 @@ from patrol.explore import (
 from patrol.gpu import resolve_gpu_allowlist
 from patrol.guardrails import filter_whitelist_overrides
 from patrol.naming import explore_variant
-from patrol.queue import enqueue_launch, pending_queue_count, supersede_queued_from_parent
+from patrol.queue import cancel_queued_run, enqueue_launch, pending_queue_count
 from patrol.state import CampaignState, RunRecord
 from patrol.timefmt import format_cst
 
@@ -236,21 +236,27 @@ def enqueue_from_pi(
         )
         return None
 
-    superseded = supersede_queued_from_parent(state, from_run_id)
-    if superseded:
+    cap = int(getattr(spec.explore, "max_new_variants_per_tick", 0) or 0)
+    already = int(getattr(state, "variants_this_tick", 0) or 0)
+    if cap > 0 and already >= cap:
         _log_decision(
             decisions_path,
             {
                 "run_id": from_run_id,
-                "action": "supersede",
-                "cancelled_run_ids": superseded,
-                "reason": "pending queued sibling replaced by newer enqueue",
+                "action": "skip",
+                "reason": "max_new_variants_per_tick",
+                "limit": cap,
+                "variants_this_tick": already,
+                "overrides": allowed,
+                "hint": f"already enqueued {already}/{cap} variants this tick — wait for next wake",
                 "backend": "pi",
             },
         )
+        return None
 
     new_block = LaunchBlock.from_dict(base.to_dict())
-    new_block.overrides = _merge_overrides(new_block.overrides, allowed)
+    # Single-factor vs seed/defaults: do not inherit parent overrides.
+    new_block.overrides = list(allowed)
     new_block.variant = explore_variant(allowed, salt=from_run_id)
     new_block.tags = list(dict.fromkeys([*(base.tags or []), "patrol-explore", "pi"]))
 
@@ -264,6 +270,7 @@ def enqueue_from_pi(
     child.explore_direction = direction
     child.reference_metric = ref
     state.llm_calls += 1
+    state.variants_this_tick = already + 1
     _log_decision(
         decisions_path,
         {
@@ -282,6 +289,43 @@ def enqueue_from_pi(
     return child
 
 
+def cancel_queued_from_pi(
+    *,
+    state: CampaignState,
+    run_id: str,
+    reason: str,
+    decisions_path: Path,
+) -> RunRecord | None:
+    """Cancel a queued run. Running / quiet / done jobs are left untouched."""
+    rec = state.runs.get(run_id)
+    if rec is None:
+        raise ValueError(f"unknown run_id: {run_id}")
+    if rec.status != "queued":
+        _log_decision(
+            decisions_path,
+            {
+                "run_id": run_id,
+                "action": "skip",
+                "reason": "not_queued",
+                "status": rec.status,
+                "hint": "patrol_queue_cancel only applies to queued runs; never kills running",
+                "backend": "pi",
+            },
+        )
+        return None
+    cancel_queued_run(state, rec, reason=reason or "cancelled_by_pi")
+    _log_decision(
+        decisions_path,
+        {
+            "run_id": run_id,
+            "action": "cancel",
+            "reason": rec.terminal_reason,
+            "backend": "pi",
+        },
+    )
+    return rec
+
+
 def _child_has_explore_overrides(rec: RunRecord, allowed: list[str]) -> bool:
     """True if child's launch overrides already contain the same explore knobs."""
     launch = rec.launch or {}
@@ -296,16 +340,6 @@ def _child_has_explore_overrides(rec: RunRecord, allowed: list[str]) -> bool:
         if have.get(k.strip()) != v.strip():
             return False
     return bool(allowed)
-
-
-def _merge_overrides(base: list[str], new: list[str]) -> list[str]:
-    m: dict[str, str] = {}
-    for line in [*(base or []), *(new or [])]:
-        if "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        m[k.strip()] = v.strip()
-    return [f"{k}={v}" for k, v in m.items()]
 
 
 def _default_block_from_attach(rec: RunRecord, spec: CampaignSpec) -> LaunchBlock:

@@ -25,6 +25,7 @@ from patrol.skills.experiment.defaults import (
     DEFAULT_EXPLORE,
     DEFAULT_PATROL,
     merge_hardware,
+    parse_sanity_bounds,
     propose_campaign_budgets,
     sanity_bounds_for_yaml,
 )
@@ -75,6 +76,9 @@ class ExperimentSkill:
         explore = dict(DEFAULT_EXPLORE)
         patrol = dict(DEFAULT_PATROL)
         sanity_bounds = sanity_bounds_for_yaml()
+        extra_bounds = parse_sanity_bounds(contract.get("sanity_bounds"))
+        for key, (lo, hi) in extra_bounds.items():
+            sanity_bounds[key] = [float(lo), float(hi)]
 
         objective: dict[str, Any] = {
             "primary_metric": metric,
@@ -169,11 +173,17 @@ class ExperimentSkill:
             ToolSpec(
                 "patrol_enqueue",
                 "Enqueue whitelist overrides expected to beat / not worsen baseline or global best. "
-                "Read explore_history in the briefing first (prior configs → effects); "
-                "prefer forking from global_best. "
+                "Read Original brief + explore_history first. "
+                "One whitelist key per trial relative to seed/defaults (does not inherit parent overrides). "
+                "Queued siblings stay queued. Prefer forking from global_best. "
                 "Rejects absurd values and directions with ≥3 consecutive metric regressions "
                 "(reason=direction_exhausted — must change knobs/logic). "
-                "Replaces pending queued siblings from the same parent.",
+                "Honors max_new_variants_per_tick.",
+            ),
+            ToolSpec(
+                "patrol_queue_cancel",
+                "Cancel a queued run that conflicts with the Original brief, is duplicate, "
+                "or is an already-regressed direction. Does not kill running jobs.",
             ),
             ToolSpec("patrol_report", "Generate session report."),
         ]

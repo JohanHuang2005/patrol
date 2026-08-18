@@ -93,6 +93,12 @@ def _run_row_base(rec: RunRecord, *, used_gpu_memory_mb: int | None = None) -> d
         row["used_gpu_memory_mb"] = used_gpu_memory_mb
     if rec.pid is not None:
         row["pid"] = rec.pid
+    launch = rec.launch or {}
+    overrides = launch.get("overrides") or []
+    if overrides:
+        row["overrides"] = list(overrides)
+    if rec.explored_from:
+        row["explored_from"] = rec.explored_from
     return row
 
 
@@ -474,12 +480,13 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
         f"- seed: `{json.dumps(cfg.get('seed') or {}, ensure_ascii=False)}`",
         "- Explore: config-only via `patrol_enqueue`; aim to beat baseline/global best.",
         f"- Same-direction consecutive regressions ≥{DIRECTION_FAIL_LIMIT} → `direction_exhausted` — change knobs/logic.",
-        "- **Read `explore_history` before enqueue** (prior configs, metrics, hypotheses, outcomes).",
+        "- **Read Original brief + `explore_history` before enqueue** (order, allowed values, prior outcomes).",
+        "- One whitelist key per trial relative to seed/defaults; do not inherit parent overrides.",
         "- Prefer `patrol_enqueue` from `explore_history.global_best` (or baseline); avoid repeating regressed overrides.",
         "- New attempt = new run_dir; do not kill mid-train.",
         "- Enqueue when queue has capacity (`queue_len < queue_capacity` in digest).",
-        "- New enqueue from the same parent replaces its pending queued siblings (latest hypothesis wins).",
-        "- If `enqueue_backpressure=true`, wait for launch/completion before enqueueing more.",
+        "- Queued siblings stay queued. Cancel invalid queued runs with `patrol_queue_cancel` (never running).",
+        "- If `enqueue_backpressure=true`, wait for launch/completion or cancel invalid queued items first.",
         "- GPUs with other Linux users' compute apps are excluded (`excluded_other_user`).",
         "- GPU packing: default `max_jobs_per_gpu=1`; after observing `used_gpu_memory_mb`, "
         "call `patrol_update_hardware` to tune `launch_reserve_mb` / `max_jobs_per_gpu` / `idle_min_free_mb`.",
@@ -511,6 +518,14 @@ def format_experiment_briefing_block(store: SessionStore, ref: SkillRef, *, appr
     ]
     if history and (history.get("trials") or history.get("baseline")):
         lines += ["", format_explore_history_markdown(history)]
+    queued = digest.get("queued") or []
+    if queued:
+        lines += ["", "#### Queued (cancel invalid with `patrol_queue_cancel`)", ""]
+        for row in queued:
+            ov = row.get("overrides") or []
+            parent = row.get("explored_from") or "-"
+            ov_s = ", ".join(str(x) for x in ov) if ov else "-"
+            lines.append(f"- `{row.get('run_id')}` parent=`{parent}` overrides=`{ov_s}`")
     if digest.get("direction_exhausted"):
         lines += [
             "",

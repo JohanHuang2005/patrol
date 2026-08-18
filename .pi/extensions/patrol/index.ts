@@ -121,7 +121,13 @@ function resolveToolPath(cwd: string, raw: string): string {
   return path.resolve(cwd, raw);
 }
 
-const PATROL_TOOLS = ["patrol_enqueue", "patrol_update_hardware", "patrol_report", "patrol_plan_get"];
+const PATROL_TOOLS = [
+  "patrol_enqueue",
+  "patrol_queue_cancel",
+  "patrol_update_hardware",
+  "patrol_report",
+  "patrol_plan_get",
+];
 
 export default function patrolExtension(pi: ExtensionAPI) {
   const PATROL_EXT_PROMPT =
@@ -139,13 +145,14 @@ export default function patrolExtension(pi: ExtensionAPI) {
     "- GPU packing: default `max_jobs_per_gpu=1`. After observing `used_gpu_memory_mb` in ops digest, " +
     "call `patrol_update_hardware` to set `launch_reserve_mb≈need*1.2–1.5` and raise `max_jobs_per_gpu`.\n" +
     "- Enqueue when queue has capacity (`queue_len < queue_capacity` in ops digest).\n" +
-    "- New enqueue from the same parent **replaces** its pending queued siblings (latest hypothesis wins).\n" +
-    "- If `enqueue_backpressure=true`, wait for runs to launch/finish — do not stack stale configs.\n" +
+    "- One whitelist key per trial relative to seed/defaults; do not inherit parent overrides.\n" +
+    "- Queued siblings stay queued. Cancel invalid queued runs with `patrol_queue_cancel` (never running).\n" +
+    "- If `enqueue_backpressure=true`, wait for launch/completion or cancel invalid queued items first.\n" +
     "- Prefer `patrol_enqueue` over shell hacks. Do not call `patrol_run_tick` with `pi=true` from inside patrol (avoids recursion).\n";
 
   const PATROL_PROMPT =
     "\n\n## Patrol mode (PATROL_MODE=1)\n" +
-    "- Only use: patrol_enqueue, patrol_update_hardware, patrol_report, patrol_plan_get.\n" +
+    "- Only use: patrol_enqueue, patrol_queue_cancel, patrol_update_hardware, patrol_report, patrol_plan_get.\n" +
     "- Do not use bash/write/edit or patrol_plan_revise; whitelist via patrol_enqueue; packing knobs via patrol_update_hardware.\n" +
     "- File read/write/edit/bash are sandboxed to PATROL_PROJECT_ROOT when set.\n" +
     "- Never write under paths listed in PATROL_FORBIDDEN_WRITE_PREFIXES.\n";
@@ -258,7 +265,7 @@ export default function patrolExtension(pi: ExtensionAPI) {
         async execute() {
           return okText(
             "bash blocked",
-            "Patrol mode: bash is disabled. Use patrol_enqueue / patrol_update_hardware / patrol_report / patrol_plan_get only.",
+            "Patrol mode: bash is disabled. Use patrol_enqueue / patrol_queue_cancel / patrol_update_hardware / patrol_report / patrol_plan_get only.",
           );
         },
       });
@@ -370,7 +377,8 @@ export default function patrolExtension(pi: ExtensionAPI) {
     label: "patrol Enqueue",
     description:
       "Enqueue a whitelist explore run from a parent run_id when queue has capacity. " +
-      "Replaces pending queued siblings from the same parent. Use when next=await_pi.",
+      "Overrides are relative to seed/defaults (not merged with parent). " +
+      "Queued siblings stay queued. Use when next=await_pi.",
     parameters: Type.Object({
       session: Type.String(),
       from_run: Type.String({ description: "Parent run_id" }),
@@ -401,6 +409,38 @@ export default function patrolExtension(pi: ExtensionAPI) {
           ? JSON.stringify(parsed, null, 2)
           : formatToolBody(res);
       return okText("patrol_enqueue", body);
+    },
+  });
+
+  pi.registerTool({
+    name: "patrol_queue_cancel",
+    label: "patrol Queue Cancel",
+    description:
+      "Cancel a queued run that conflicts with the Original brief or is already-regressed. " +
+      "Does not kill running jobs.",
+    parameters: Type.Object({
+      session: Type.String(),
+      run_id: Type.String({ description: "Queued run_id" }),
+      reason: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params) {
+      const args = [
+        "queue-cancel",
+        "--session",
+        params.session,
+        "--run-id",
+        params.run_id,
+      ];
+      if (params.reason) {
+        args.push("--reason", params.reason);
+      }
+      const res = await patrolCli(args, 60_000);
+      const parsed = tryParseJson(res.stdout);
+      const body =
+        parsed && typeof parsed === "object"
+          ? JSON.stringify(parsed, null, 2)
+          : formatToolBody(res);
+      return okText("patrol_queue_cancel", body);
     },
   });
 

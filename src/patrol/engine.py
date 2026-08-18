@@ -7,7 +7,7 @@ from typing import Any
 from patrol.adapters.base import ExperimentAdapter
 from patrol.adapters.generic import GenericAdapter
 from patrol.campaign import CampaignSpec, LaunchBlock
-from patrol.decisions import budget_allows_launch, enqueue_from_pi, maybe_stop
+from patrol.decisions import budget_allows_launch, cancel_queued_from_pi, enqueue_from_pi, maybe_stop
 from patrol.explore import record_explore_outcome
 from patrol.gpu import (
     gpus_excluded_other_user,
@@ -78,6 +78,7 @@ class Engine:
     def tick(self, *, dry_launch: bool = False, sync: bool = False) -> Path:
         """Refresh metrics, launch queued runs, write reports. Thinking is Pi's job."""
         state = self.load_or_init()
+        state.variants_this_tick = 0
         actions: list[dict[str, Any]] = []
         notes: list[str] = []
 
@@ -210,3 +211,14 @@ class Engine:
         )
         self.store.save(state)
         return child
+
+    def cancel_queued(self, *, run_id: str, reason: str = "") -> RunRecord | None:
+        state = self.load_or_init()
+        rec = cancel_queued_from_pi(
+            state=state,
+            run_id=run_id,
+            reason=reason,
+            decisions_path=self.decisions_path,
+        )
+        self.store.save(state)
+        return rec
