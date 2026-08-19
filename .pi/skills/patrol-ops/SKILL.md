@@ -44,3 +44,5 @@ One **supervision task** = one session under `records/<session_id>/`
 - Empty `gpus` means any idle card available to this Linux user. Other users' cards are excluded.
 
 Do **not** use removed paths (`patrol tick --campaign`, `run.sh campaigns/…`, `start_long_campaigns.sh`). Cursor/Codex MCP is `python -m patrol.mcp_server` (see [docs/mcp.md](../../docs/mcp.md)).
+
+`supervise stop` / `run stop` only stops the daemon (in-flight jobs continue) and waits for drain, then sends `workloads_drained`. Hitting `max_wakeups` / `max_wall_hours` notifies immediately without waiting for drain.

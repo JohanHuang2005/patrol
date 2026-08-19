@@ -76,7 +76,7 @@ whitelist). Skills draft **executable** fields into `session.json` `draft_spec`/
 Changing records layout, skill discovery, or outer CLI surface? Update at least:
 
 - Root [`README.md`](../README.md)（用户路由表）
-- [`docs/README.md`](README.md)、`ADAPT.md`、`ARCHITECTURE.md`、`DEPLOY.md`、`CONTRACT.md`、`TROUBLESHOOTING.md`
+- [`docs/README.md`](README.md)、`ADAPT.md`、`ARCHITECTURE.md`、`DEPLOY.md`、`CONTRACT.md`、`TROUBLESHOOTING.md`、`mcp.md`
 - `docs/DOWNLOAD.md` when download skill behavior changes
 - `.cursor/skills/patrol-caller/SKILL.md`（外层）
 - `.pi/skills/patrol-ops/SKILL.md` / `patrol-contract/SKILL.md`（内层）

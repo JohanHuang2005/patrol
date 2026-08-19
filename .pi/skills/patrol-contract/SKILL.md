@@ -5,7 +5,7 @@ description: Help projects satisfy the patrol experiment contract so Pi/patrol c
 
 # patrol Contract skill
 
-Help the user make any experiment repo operable by this lab.
+Help the user make any experiment repo operable by patrol.
 
 ## Required artifacts
 

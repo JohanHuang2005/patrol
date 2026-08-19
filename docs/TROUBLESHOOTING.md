@@ -54,7 +54,7 @@
 
 **Cause**: Old explore logic appended `_e{timestamp}` to the parent `variant` each enqueue, so `run_dir` grew without bound.
 
-**Fix (v0.2+)**: `src/patrol/naming.py` — each explore gets a **short hash variant** (`x` + 8 hex from overrides), never chains parent names; `run_dir` basename capped (~180 chars).
+**Fix**: `src/patrol/naming.py` — each explore gets a **short hash variant** (`x` + 8 hex from overrides), never chains parent names; `run_dir` basename capped (~180 chars).
 
 **Actions**:
 1. Pull latest code before resuming long campaigns.

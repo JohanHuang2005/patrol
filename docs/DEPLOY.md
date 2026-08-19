@@ -12,6 +12,7 @@ pytest -q
 
 # Outer chat skill (recommended)
 ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.cursor/skills/patrol-caller
+ln -sfn "$(pwd)/.cursor/skills/patrol-caller" ~/.codex/skills/patrol-caller
 
 # Optional Pi local config (gitignored — copy examples first)
 cp .pi/agent/models.example.json .pi/agent/models.json

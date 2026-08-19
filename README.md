@@ -108,7 +108,7 @@ With multiple metrics, the first is primary (ranking); the rest are `secondary_m
 |----------|-------|-------|
 | Smoke | `examples/toy_project` | Dry plan → approve → tick |
 | Image classification | `examples/cifar100_resnet` | Improve `val_acc` |
-| MNIST | `examples/mnist_cnn` | Small CNN baseline |
+| MNIST | `examples/mnist_cnn` | Thin example (no `docs/templates/`, no `prepare_env`) |
 | Time series | `examples/etth1_forecast` | Lower `val_mse` |
 | World model | `examples/pendulum_world_model` | Whitelist exploration |
 | External skill stub | `examples/external_skill_stub` | Minimal customer plugin |

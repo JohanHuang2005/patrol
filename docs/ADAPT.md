@@ -170,5 +170,5 @@ stop 后无 `running`/`quiet` 任务 → 发 `workloads_drained`。
 
 ## 版本说明
 
-本指南对应 **v4（4.0）** 行为：Original brief 进值班、队列堆积不 supersede、enqueue 不合并 parent overrides、`patrol_queue_cancel`。  
-历史线：v1 最终 `v1.6` · v2 最终 `v2.2` · v3 最终 `v3.2` · v4 首发 `v4.0`。
+本指南对应 **v4.1** 行为：Original brief 进值班、队列堆积不 supersede、enqueue 不合并 parent overrides、`patrol_queue_cancel`；打满 `max_wakeups` / `max_wall_hours` 立即通知（不等 drain）。  
+历史线：v1 最终 `v1.6` · v2 最终 `v2.2` · v3 最终 `v3.2` · v4 首发 `v4.0` · **v4.1** budget-stop notify。

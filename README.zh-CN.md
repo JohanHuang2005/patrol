@@ -108,7 +108,7 @@ export PATROL_SKILL_PATHS=$HOME/my-skills
 |------|------|------|
 | 冒烟 | `examples/toy_project` | 干跑 plan → approve → tick |
 | 图像分类 | `examples/cifar100_resnet` | 提高 `val_acc` |
-| MNIST | `examples/mnist_cnn` | 小型 CNN 基线 |
+| MNIST | `examples/mnist_cnn` | 薄示例（无 `docs/templates/`、无 `prepare_env`） |
 | 时序 | `examples/etth1_forecast` | 降低 `val_mse` |
 | 世界模型 | `examples/pendulum_world_model` | 白名单探索 |
 | 外部 skill 模板 | `examples/external_skill_stub` | 客户插件最小样例 |

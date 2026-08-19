@@ -55,7 +55,7 @@ def reset_registry() -> None:
 def get_skill(name: str) -> Skill:
     reg = get_registry()
     if name == "upload":
-        raise KeyError("skill 'upload' was renamed to 'download'; use --skills download")
+        raise KeyError("skill 'upload' was renamed to 'download'; use --skill download")
     if name not in reg:
         raise KeyError(f"unknown skill: {name}; available={sorted(reg)}")
     return reg[name]

@@ -26,7 +26,7 @@ ssh -N -R 2222:127.0.0.1:22 YOUR_JUMP_OR_SERVER
 服务器上验收后再开 session，例如：
 
 ```bash
-./scripts/patrol.sh supervise start --skills download --no-pi \
+./scripts/patrol.sh supervise start --skill download --no-pi \
   --text "把 /path/to/model.pt 下载到 user@127.0.0.1:~/Desktop/model.pt ，scp ssh_port=2222 ssh_identity=~/.ssh/id_ed25519"
 ```
 
@@ -35,7 +35,7 @@ ssh -N -R 2222:127.0.0.1:22 YOUR_JUMP_OR_SERVER
 ## 本地 mock 冒烟
 
 ```bash
-./scripts/patrol.sh supervise start --skills download --no-pi \
+./scripts/patrol.sh supervise start --skill download --no-pi \
   --text "每 10 秒把 examples/toy_project/patrol.project.yaml 下载到 records/_download_mock_dest/ ，本地 mock"
 # approve → tick → report
 ```
